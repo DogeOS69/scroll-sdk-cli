@@ -1538,6 +1538,16 @@ export class BridgeInitCommand extends Command {
       'Run `scrollsdk setup bridge-init --step 3-bridge-info` first.'
     )
 
+    // 2-setup may have run with an older setup_defaults.toml. Without marked Bridge funding, fund-bridge would
+    // broadcast deposit seeds only, to a Bridge whose Withdrawal Processor can never start. Read only: the
+    // two keys checked here are plain values, so $ENV references elsewhere in the file stay unresolved.
+    try {
+      assertOpeningBridgeFunding(toml.parse(fs.readFileSync(paths.setupDefaultsPath, 'utf8')) as any,
+        'No funding transaction was sent. A setup transaction made without these settings has no Bridge funding output, so fix setup_defaults.toml and run --step 2-setup again.')
+    } catch (error) {
+      this.error(error instanceof Error ? error.message : String(error))
+    }
+
     this.warnNonIdempotentStep(
       '4-fund',
       'This step is NOT idempotent. It consumes funding UTXOs and broadcasts the configured bridge-funding and/or deposit-seed transactions.'
@@ -1560,7 +1570,8 @@ export class BridgeInitCommand extends Command {
     // Managed preparation records the list itself when it verifies the funding output.
     if (!this.managedHelperWallets && (!Array.isArray(manifest.opening_bridge_custody) || manifest.opening_bridge_custody.length === 0)) {
       this.jsonCtx.addWarning(
-        `${paths.withdrawalProcessorTomlPath} has no opening_bridge_custody — this bridge-genesis-tools image predates the single custody rule; `
+        `${paths.withdrawalProcessorTomlPath} has no opening_bridge_custody: either this bridge-genesis-tools image predates the single custody rule, `
+        + 'or no marked Bridge funding was sent (check bridge_funding_target_amount in setup_defaults.toml); '
         + 'the Withdrawal Processor needs the marked Bridge funding output listed there before it starts'
       )
     }

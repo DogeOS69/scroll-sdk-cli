@@ -36,10 +36,44 @@ describe('genesis sequencing output invariant', () => {
 })
 
 describe('opening custody funding invariant', () => {
-  it('requires marked Bridge funding before the helper setup transaction is sent', () => {
-    expect(() => assertOpeningBridgeFunding({bridge_funding_target_amount: 5_000_000_000})).not.to.throw()
+  it('requires marked Bridge funding and no deposit seeds in the helper setup configuration', () => {
+    expect(() => assertOpeningBridgeFunding({bridge_funding_target_amount: 5_000_000_000, enable_deposit_seed_txs: false})).not.to.throw()
     for (const amount of [0, undefined, '5000000000', -1]) {
-      expect(() => assertOpeningBridgeFunding({bridge_funding_target_amount: amount})).to.throw('bridge_funding_target_amount')
+      expect(() => assertOpeningBridgeFunding({bridge_funding_target_amount: amount, enable_deposit_seed_txs: false})).to.throw('bridge_funding_target_amount')
+    }
+
+    // Core's helper defaults enable_deposit_seed_txs to true, so only an explicit false is accepted.
+    for (const seeds of [true, undefined, 'false']) {
+      expect(() => assertOpeningBridgeFunding({bridge_funding_target_amount: 5_000_000_000, enable_deposit_seed_txs: seeds})).to.throw('enable_deposit_seed_txs = false')
+    }
+  })
+
+  it('refuses 4-fund before broadcasting when setup_defaults.toml predates marked Bridge funding', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-init-fund-'))
+    try {
+      const dataDir = path.join(root, '.data')
+      fs.mkdirSync(dataDir)
+      const setupDefaultsPath = path.join(dataDir, 'setup_defaults.toml')
+      const original = 'network = "regtest"\nbridge_target_amount = 100000000\nfunding_private_key = "$ENV:FIXTURE_HELPER_KEY"\n'
+      fs.writeFileSync(setupDefaultsPath, original)
+      fs.writeFileSync(path.join(dataDir, 'bridge.json'), '{}')
+      const command = Object.create(BridgeInitCommand.prototype)
+      let broadcast = false
+      command.jsonCtx = {addWarning() {}, error() {}, info() {}}
+      command.error = (message: string) => {throw new Error(message)}
+      command.warnNonIdempotentStep = () => {}
+      command.runDockerCommand = async () => {broadcast = true}
+      let refused: unknown
+      try {
+        await command.runFundStep('fixture', {dataDir, setupDefaultsPath, withdrawalProcessorTomlPath: path.join(dataDir, 'output-withdrawal-processor.toml')})
+      } catch (error) {refused = error}
+
+      expect(String(refused)).to.include('run --step 2-setup again')
+      expect(broadcast).to.equal(false)
+      // The check only reads the file: $ENV references are not resolved into it.
+      expect(fs.readFileSync(setupDefaultsPath, 'utf8')).to.equal(original)
+    } finally {
+      fs.rmSync(root, {force: true, recursive: true})
     }
   })
 })

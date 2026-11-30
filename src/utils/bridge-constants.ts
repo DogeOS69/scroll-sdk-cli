@@ -22,13 +22,17 @@ export function recoveryTimelockBounds(anchorHeight: number): {maximum: number; 
 
 /**
  * The opening WF spends marked Bridge funding as its custody. Core's helper only
- * sends that funding when bridge_funding_target_amount is set; its default
- * deposit-shaped seed outputs cannot back the opening WF.
+ * sends that funding when bridge_funding_target_amount is set, and it sends
+ * deposit-shaped seed outputs unless enable_deposit_seed_txs is explicitly false
+ * (Core's default is true); those seeds cannot back the opening WF.
  */
-export function assertOpeningBridgeFunding(setupDefaults: {bridge_funding_target_amount?: unknown}): void {
+export function assertOpeningBridgeFunding(
+  setupDefaults: {bridge_funding_target_amount?: unknown; enable_deposit_seed_txs?: unknown},
+  consequence = 'No setup transaction was sent.',
+): void {
   const amount = setupDefaults.bridge_funding_target_amount
-  if (!Number.isSafeInteger(amount) || Number(amount) <= 0) {
-    throw new Error('setup_defaults.toml must set bridge_funding_target_amount (satoshis, with bridge_funding_tx_count = 1 and enable_deposit_seed_txs = false): the opening WF spends a marked Bridge funding output as its custody, and the Withdrawal Processor refuses to start without one. No setup transaction was sent.')
+  if (!Number.isSafeInteger(amount) || Number(amount) <= 0 || setupDefaults.enable_deposit_seed_txs !== false) {
+    throw new Error(`setup_defaults.toml must set bridge_funding_target_amount (satoshis; bridge_funding_tx_count defaults to 1) and enable_deposit_seed_txs = false: the opening WF spends a marked Bridge funding output as its custody, and the Withdrawal Processor refuses to start without one. ${consequence}`)
   }
 }
 
