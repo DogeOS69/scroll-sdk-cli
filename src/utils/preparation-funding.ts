@@ -17,6 +17,7 @@ import {FEE_WALLET_KEY_ENV, productionFeeWallet} from './preparation-fee-wallet.
 import {AwaitingInput, localPath, privateWrite, writeJson} from './preparation-io.js'
 import {productionSequencer} from './preparation-sequencer-kms.js'
 import {assertDedicatedProposerKey, sequencingAddress} from './sequencing-two-of-two.js'
+import {resolveSpecAttestationSigners} from './spec-attestation-signers.js'
 
 export const BRIDGE_FUNDING_MARKER = '6a4901' + '00'.repeat(72)
 export type Rpc = (method: string, params: unknown[]) => Promise<any>
@@ -79,6 +80,16 @@ export async function inspectFunding(input: unknown, request: {address: string; 
   return {amountSats, blockHash: raw.blockhash, blockHeight: header.height, rawTransaction: raw.hex, txid, vout: point.vout}
 }
 
+/** Whether a recorded funding outpoint's transaction is already in a block. Anything unparseable or unknown is not. */
+async function fundingOutputInBlock(input: unknown, rpc: Rpc): Promise<boolean> {
+  try {
+    const raw = await rpc('getrawtransaction', [normalizeFundingPoint(input).txid, true])
+    return typeof raw?.blockhash === 'string' && raw.blockhash.length > 0
+  } catch {
+    return false
+  }
+}
+
 export function fundingInput(root: string, spec: DeploymentSpec): {data: any; file: string} {
   const file = localPath(root, spec.preparation!.bridge.fundingFile ?? '.scrollsdk/inputs/bridge-funding.json')
   if (!fs.existsSync(file)) writeJson(file, {})
@@ -122,13 +133,16 @@ export async function prepareProductionWallets(root: string, spec: DeploymentSpe
   if (feeWallet.publicKey === sequencer.publicKey.toLowerCase()) throw new Error('Production sequencer and fee wallet must have different keys')
   const height = await rpc('getblockcount', [])
   if (height >= spec.bridge.recovery.timelock) throw new AwaitingInput({message: 'Recovery timelock is not in the future; use a reviewed future block height in a new plan'})
-  // The genesis anchor is the sequencer funding block, at most the next block: stop before any payment is requested.
-  if (spec.bridge.recovery.timelock > recoveryTimelockBounds(height + 1).maximum) throw new AwaitingInput({message: `Recovery timelock must be at most ${recoveryTimelockBounds(height + 1).maximum} (next possible genesis anchor plus ${MAX_RECOVERY_DELAY_BLOCKS} blocks); use a reviewed block height in a new plan`})
   const {data, file} = fundingInput(root, spec)
+  // The genesis anchor is the sequencer funding block, at the earliest the next block: stop before any payment is requested.
+  const earliest = recoveryTimelockBounds(height + 1)
+  if (spec.bridge.recovery.timelock > earliest.maximum) throw new AwaitingInput({message: `Recovery timelock must be at most ${earliest.maximum} (next possible genesis anchor plus ${MAX_RECOVERY_DELAY_BLOCKS} blocks); use a reviewed block height in a new plan`})
   const setupPath = path.join(root, '.data/setup_defaults.toml')
   const setup = toml.parse(fs.readFileSync(setupPath, 'utf8')) as any
   const tee = spec.bridge.cubesigner!.publicKey!
-  assertDedicatedProposerKey(sequencer.publicKey, {attestation: Array.isArray(setup.attestation_pubkeys) ? setup.attestation_pubkeys : [], recovery: spec.bridge.recovery.publicKeys, tee})
+  // The imported descriptors may not exist yet; the spec's signers are known before any funding is requested.
+  const attestation = [...resolveSpecAttestationSigners(spec).external.map(signer => signer.publicKey), ...(Array.isArray(setup.attestation_pubkeys) ? setup.attestation_pubkeys : [])]
+  assertDedicatedProposerKey(sequencer.publicKey, {attestation, recovery: spec.bridge.recovery.publicKeys, tee})
   // The genesis sequencer seed pays the sequencing 2-of-2 of the TEE and the proposer key, so neither key can spend it alone.
   const addresses = {feeWallet: feeWallet.address, sequencer: sequencingAddress(tee, sequencer.publicKey, spec.dogecoin.network)}
   const facts: Record<string, FundingFact> = {}
@@ -136,6 +150,10 @@ export async function prepareProductionWallets(root: string, spec: DeploymentSpe
     const amount = role === 'sequencer' ? GENESIS_SEQUENCER_AMOUNT_SATS : setup.fee_wallet_target_amount
     try {
       facts[role] = await inspectFunding(data[role], {address: addresses[role], confirmations: spec.bridge.confirmationsRequired, exact: role === 'sequencer', minimumSats: amount}, rpc)} catch (error) {
+      // A sequencer output that is not in a block yet (absent, a placeholder, unbroadcast or in the mempool) can
+      // only anchor at the next block or later, so a timelock below that minimum can never fit: refuse before
+      // handing out a funding request. An output already in a block keeps its own anchor, checked below.
+      if (error instanceof AwaitingInput && role === 'sequencer' && spec.bridge.recovery.timelock < earliest.minimum && !(await fundingOutputInBlock(data.sequencer, rpc))) throw new AwaitingInput({message: `Recovery timelock must be at least ${earliest.minimum} (next possible genesis anchor plus ${MIN_RECOVERY_DELAY_BLOCKS} blocks); use a reviewed block height in a new plan`})
       if (error instanceof AwaitingInput) throw new AwaitingInput({...error.details, address: addresses[role], amountSats: amount, file, fundingRequests: [
         {address: addresses.sequencer, amountSats: GENESIS_SEQUENCER_AMOUNT_SATS, role: 'sequencer'},
         {address: addresses.feeWallet, amountSats: setup.fee_wallet_target_amount, role: 'feeWallet'},

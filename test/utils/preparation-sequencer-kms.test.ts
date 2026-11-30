@@ -200,6 +200,31 @@ describe('production Bridge sequencer KMS', () => {
     process.env.DOGECOIN_FEE_WALLET_KEY = fee.toWIF()
     prepareSequencerKms(root, spec, runner())
     fs.writeFileSync(path.join(root, '.data/setup_defaults.toml'), 'fee_wallet_target_amount=100000000\n')
+    // No sequencer output is recorded yet, so its anchor is at least the next block (1001): a timelock
+    // below 1001 + 259_200 can never fit and no funding request is handed out.
+    let early: unknown
+    try {await prepareProductionWallets(root, {...spec, bridge: {...spec.bridge, recovery: {...spec.bridge.recovery, timelock: 260_200}}}, async method => {
+      if (method === 'getblockchaininfo') return {chain: 'test'}
+      if (method === 'getblockcount') return 1000
+      throw new Error(`Unexpected RPC ${method}`)
+    })} catch (error) {early = error}
+
+    expect(early).to.be.instanceOf(AwaitingInput)
+    expect(String(early)).to.include('at least 260201')
+    expect((early as AwaitingInput).details.fundingRequests).to.equal(undefined)
+    // The input template pasted unchanged records nothing usable either.
+    fs.mkdirSync(path.join(root, '.scrollsdk/inputs'), {recursive: true})
+    fs.writeFileSync(path.join(root, '.scrollsdk/inputs/bridge-funding.json'), JSON.stringify({sequencer: {txid: 'REPLACE_WITH_SEQUENCER_TXID', vout: 'REPLACE_WITH_OUTPUT_INDEX'}}))
+    let placeholder: unknown
+    try {await prepareProductionWallets(root, {...spec, bridge: {...spec.bridge, recovery: {...spec.bridge.recovery, timelock: 260_200}}}, async method => {
+      if (method === 'getblockchaininfo') return {chain: 'test'}
+      if (method === 'getblockcount') return 1000
+      throw new Error(`Unexpected RPC ${method}`)
+    })} catch (error) {placeholder = error}
+
+    expect(String(placeholder)).to.include('at least 260201')
+    expect((placeholder as AwaitingInput).details.fundingRequests).to.equal(undefined)
+    fs.writeFileSync(path.join(root, '.scrollsdk/inputs/bridge-funding.json'), '{}')
     let waiting: unknown
     try {await prepareProductionWallets(root, spec, async method => {
       if (method === 'getblockchaininfo') return {chain: 'test'}
@@ -272,6 +297,10 @@ describe('production Bridge sequencer KMS', () => {
       expect(fs.existsSync(path.join(root, '.data/production-wallet-funding.json'))).to.equal(false)
     }
 
+    // A recorded output confirmed at 900 keeps its own anchor: 260_150 fits it although it is below 1001 + 259_200.
+    await prepareProductionWallets(root, {...spec, bridge: {...spec.bridge, recovery: {...spec.bridge.recovery, timelock: 260_150}}}, rpc)
+    expect((toml.parse(fs.readFileSync(path.join(root, '.data/GenerateBridgeInfo.toml'), 'utf8')) as any).default.timelock).to.equal(260_150)
+    fs.rmSync(path.join(root, '.data/production-wallet-funding.json'))
     await prepareProductionWallets(root, spec, rpc)
     expect(JSON.parse(fs.readFileSync(path.join(root, '.data/production-wallet-funding.json'), 'utf8')).sequencer.vout).to.equal(sequencerVout)
     expect((toml.parse(fs.readFileSync(path.join(root, '.data/GenerateBridgeInfo.toml'), 'utf8')) as any).default.initial_confirmed_block_number).to.equal(900)
