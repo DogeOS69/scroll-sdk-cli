@@ -19,6 +19,8 @@ describe('CubeSigner policy receipt import', () => {
     const result = resolveCubesignerPolicy(fixture())
     expect(result.warnings).to.deep.equal([])
     expect(cubesignerPolicyEnvironment(result).DOGEOS_CUBESIGNER_SIGNER_PRODUCTION_POLICY_MODE).to.equal('production_verifier_key_policy')
+    // The gateway label follows the release, so activation compares it with the deployed values.
+    expect(cubesignerPolicyEnvironment(result).DOGEOS_CUBESIGNER_SIGNER_PRODUCTION_POLICY_REQUEST_CONTRACT).to.equal(result.requestContract)
     const mount = cubesignerLiveEvidenceProjection(result).persistence['proof-policy-live-evidence']
     expect(mount).to.include({mountPath: '/app/proof-policy/live-evidence.json', readOnly: true, subPath: 'live-evidence.json'})
   })

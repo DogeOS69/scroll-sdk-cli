@@ -249,6 +249,9 @@ export function cubesignerPolicyEnvironment(resolved: ReturnType<typeof resolveC
     DOGEOS_CUBESIGNER_SIGNER_PRODUCTION_POLICY_MODE: resolved.mode,
     DOGEOS_CUBESIGNER_SIGNER_PRODUCTION_POLICY_PROGRAM_IDENTITY_DIGEST: p?.programIdentityDigest ?? '',
     DOGEOS_CUBESIGNER_SIGNER_PRODUCTION_POLICY_PROOF_RESOLVER_AUTHORITY: p?.proofResolverAuthority ?? '',
+    // The gateway label must match the attached policy's contract (v3 or the sequencing-consent v5), so
+    // generated values carry the release's label and activation compares it with the deployed one.
+    ...(p && resolved.requestContract ? {DOGEOS_CUBESIGNER_SIGNER_PRODUCTION_POLICY_REQUEST_CONTRACT: resolved.requestContract} : {}),
     DOGEOS_CUBESIGNER_SIGNER_PRODUCTION_POLICY_VERIFIER_IDENTITY_DIGEST: p?.verifierIdentityDigest ?? '',
   }
 }
