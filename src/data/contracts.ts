@@ -3,6 +3,8 @@ import {GENESIS_PREDEPLOYS} from '../constants/deployment.js'
 
 export type DeployedContract = {
   address?: string
+  /** config.toml [accounts] keys that must pass the contract's isSenderAllowed(address). */
+  allowedSenders?: string[]
   initialization?: {byteOffset: number} | {expectedAddress: string; getter: string}
   name: string
   optional?: boolean
@@ -19,7 +21,9 @@ export type DeployedContract = {
 export const contracts: DeployedContract[] = [
   {name: 'L2_MESSAGE_QUEUE_ADDR', owned: true, initialization: {getter: 'messenger', expectedAddress: 'L2_DOGEOS_MESSENGER_PROXY_ADDR'}},
   {name: 'L1_GAS_PRICE_ORACLE_ADDR', owned: true, initialization: {getter: 'whitelist', expectedAddress: 'L2_WHITELIST_ADDR'}},
-  {name: 'L2_WHITELIST_ADDR', owned: true},
+  // L1GasPriceOracle.setL1BaseFeeAndBlobBaseFee is onlyWhitelistedSender: the
+  // fee oracle's live writes revert unless its signer is allowed here.
+  {name: 'L2_WHITELIST_ADDR', owned: true, allowedSenders: ['L2_GAS_ORACLE_SENDER_ADDR']},
   {name: 'L2_WDOGE_ADDR', owned: false},
   {name: 'L2_TX_FEE_VAULT_ADDR', owned: true, initialization: {getter: 'messenger', expectedAddress: 'L2_FEE_VAULT_MOAT_ADAPTER_ADDR'}},
   {name: 'L2_PROXY_ADMIN_ADDR', owned: true},

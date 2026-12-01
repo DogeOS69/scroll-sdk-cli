@@ -17,7 +17,7 @@ type ContractResult = {
 }
 
 export default class TestContracts extends Command {
-  static description = 'Test L2 contracts and preinstalls by checking deployment, initialization and ownership'
+  static description = 'Test L2 contracts and preinstalls by checking deployment, initialization, ownership and the fee oracle signer whitelist'
 
   static flags = {
     config: Flags.string({
@@ -87,6 +87,7 @@ export default class TestContracts extends Command {
             result.deployed = await provider.getCode(contract.address) !== '0x'
             if (result.deployed) {
               await this.checkConfiguration(provider, contract, contractAddresses, owner, result.problems)
+              await this.checkAllowedSenders(provider, contract, config?.accounts ?? {}, result.problems)
             }
           }
 
@@ -115,6 +116,33 @@ export default class TestContracts extends Command {
       : chalk.red(`[failed] Preinstalls image verification failed (${imageCheck.exitCode === null ? 'execution error' : `exit ${imageCheck.exitCode}`}).`))
     if (totals.failures > 0 || !imagePassed) this.error('L2 contract checks failed.', {exit: 1})
     this.log(chalk.green('All required L2 contract and preinstall checks passed.'))
+  }
+
+  /**
+   * Read-only: a whitelisted sender may call the gated setters. For the L2
+   * whitelist this confirms the fee oracle signer can write the gas oracle, the
+   * permission its live contract write mode needs.
+   */
+  private async checkAllowedSenders(
+    provider: ethers.Provider,
+    contract: DeployedContract,
+    accounts: Record<string, unknown>,
+    problems: string[],
+  ): Promise<void> {
+    for (const account of contract.allowedSenders ?? []) {
+      const sender = accounts[account]
+      if (typeof sender !== 'string' || !ethers.isAddress(sender) || sender === ethers.ZeroAddress) {
+        problems.push(`Missing or invalid ${account} in config.toml [accounts]`)
+        continue
+      }
+
+      try {
+        const instance = new ethers.Contract(contract.address!, ['function isSenderAllowed(address) view returns (bool)'], provider)
+        if (!await instance.isSenderAllowed(sender)) problems.push(`${account} (${sender}) is not allowed by isSenderAllowed()`)
+      } catch {
+        problems.push(`Unable to check isSenderAllowed(${account})`)
+      }
+    }
   }
 
   private async checkConfiguration(
@@ -186,6 +214,7 @@ export default class TestContracts extends Command {
         const checks = ['Deployed']
         if (contract.initialization) checks.push('Initialized')
         if (contract.owned) checks.push('Correctly Owned')
+        if (contract.allowedSenders?.length) checks.push(`Allows ${contract.allowedSenders.join(', ')}`)
         this.log(chalk.green(`[ok] ${contract.name} (${link}): ${checks.join(', ')}`))
       }
     }

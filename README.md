@@ -2037,7 +2037,7 @@ _See code: [src/commands/signer/preflight.ts](https://github.com/dogeos69/scroll
 
 ## `scrollsdk test contracts`
 
-Test L2 contracts and preinstalls by checking deployment, initialization and ownership
+Test L2 contracts and preinstalls by checking deployment, initialization, ownership and the fee oracle signer whitelist
 
 ```
 USAGE
@@ -2051,7 +2051,7 @@ FLAGS
                                    runtime codehash check (requires Docker)
 
 DESCRIPTION
-  Test L2 contracts and preinstalls by checking deployment, initialization and ownership
+  Test L2 contracts and preinstalls by checking deployment, initialization, ownership and the fee oracle signer whitelist
 ```
 
 _See code: [src/commands/test/contracts.ts](https://github.com/dogeos69/scroll-sdk-cli/blob/v0.1.3/src/commands/test/contracts.ts)_
