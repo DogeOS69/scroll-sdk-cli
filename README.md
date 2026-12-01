@@ -1998,7 +1998,7 @@ _See code: [src/commands/signer/network-check.ts](https://github.com/dogeos69/sc
 
 ## `scrollsdk signer preflight`
 
-Probe your running attestation-signer from your own infrastructure and verify its runtime identity against your descriptor. Signers dial out to the TSO, so the probe targets the signer's local HTTP port. Add --require-production-ready after selecting enforcement=enforce to require dogeos-core attestation_evidence_v2 and all four production capabilities.
+Probe your running attestation-signer from your own infrastructure and verify its runtime identity against your descriptor. Signers dial out to the TSO, so the probe targets the signer's local HTTP port. Add --require-production-ready after selecting enforcement=enforce to require dogeos-core attestation_evidence_v2 with advance_l1 and advance_l2 serving; rotate_key and rotate_sequencer_signer must serve or report not_configured (empty allowlist).
 
 ```
 USAGE
@@ -2016,14 +2016,15 @@ FLAGS
   --network=<option>             Expected Dogecoin network (defaults to descriptor network with --dir, else to the
                                  network reported by /health)
                                  <options: mainnet|regtest|testnet>
-  --require-production-ready     Also require /ready and /policy to prove all four attestation_evidence_v2 production
-                                 capabilities are serving
+  --require-production-ready     Also require /ready and /policy to prove attestation_evidence_v2 production readiness:
+                                 advance_l1 and advance_l2 serving, each rotation serving or not_configured
 
 DESCRIPTION
   Probe your running attestation-signer from your own infrastructure and verify its runtime identity against your
   descriptor. Signers dial out to the TSO, so the probe targets the signer's local HTTP port. Add
-  --require-production-ready after selecting enforcement=enforce to require dogeos-core attestation_evidence_v2 and all
-  four production capabilities.
+  --require-production-ready after selecting enforcement=enforce to require dogeos-core attestation_evidence_v2 with
+  advance_l1 and advance_l2 serving; rotate_key and rotate_sequencer_signer must serve or report not_configured (empty
+  allowlist).
 
 EXAMPLES
   $ scrollsdk signer preflight --dir signer-partner-a-signer-0
