@@ -15,6 +15,7 @@ import {matchesCubesignerOrganization} from './cubesigner-organization.js'
 import {cubesignerPolicyEnvironment, resolveCubesignerPolicy} from './cubesigner-policy-receipts.js'
 import {cubesignerSessionExpiration} from './cubesigner-session-format.js'
 import {jsonContentEqual} from './json-content.js'
+import {isDogecoinMainnet} from './mainnet-proof-posture.js'
 import {localPath, writeJson} from './preparation-io.js'
 import {proofFileHash, proofRegularFile} from './proof-software-release.js'
 import {safeErrorMessage} from './safe-error-message.js'
@@ -239,7 +240,7 @@ async function verifyTransportActivation(options: {
   const config = toml.parse(fs.readFileSync(configFile, 'utf8')) as unknown as DogeConfig
   const selection = config.cubesigner
   const keys = (selection?.roles ?? []).flatMap(role => role.keys.map(key => ({...key, keyId: key.key_id, materialId: key.material_id, roleId: role.role_id})))
-  requirePolicy(selection?.mode === 'transport_only' && config.network !== 'mainnet' && keys.length === 1, 'Transport activation requires an explicit non-mainnet mode and one key/role')
+  requirePolicy(selection?.mode === 'transport_only' && !isDogecoinMainnet(config.network) && keys.length === 1, 'Transport activation requires an explicit non-mainnet mode and one key/role')
   const resolved = resolveCubesignerPolicy({deploymentDir: root, keys, network: config.network, selection})
   // Non-mainnet transport mode still verifies any explicitly selected policy receipts.
   const policy = selection.policyReceipts ? resolveCubesignerPolicy({deploymentDir: root, keys, network: config.network, selection: {...selection, mode: 'production_verifier_key_policy'}}).policy : resolved.policy

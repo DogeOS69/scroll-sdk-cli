@@ -5,6 +5,7 @@ import type {CubesignerProductionPolicy} from '../types/doge-config.js'
 
 import {bridgeHash, parseBridgeScript} from './bridge-rotation.js'
 import {isCubesignerPolicyIdentifier} from './cubesigner-policy-name.js'
+import {isDogecoinMainnet} from './mainnet-proof-posture.js'
 import {normalizeSignerProofArtifactBaseUrl} from './proof-signer-policy-input.js'
 import {proofFileHash, proofRegularFile} from './proof-software-release.js'
 
@@ -101,7 +102,8 @@ export function resolveCubesignerPolicy(input: {
   const prepared = input.scope === 'preparation' ? selection?.expectedPolicy : undefined
   const refs = prepared ?? selection?.policyReceipts
   if (mode === 'transport_only') {
-    if (input.network === 'mainnet') throw new Error('CubeSigner transport_only is forbidden on mainnet')
+    // Core normalizes the legacy `dogecoin` alias to mainnet before its own guard.
+    if (isDogecoinMainnet(input.network)) throw new Error('CubeSigner transport_only is forbidden on mainnet')
     const warnings = ['CubeSigner transport_only does not independently verify proofs in CubeSigner; WP proof enforcement is configured separately']
     if (refs && 'attachment' in refs && refs.attachment) {
       const attached = receipt(root, refs.attachment, 'dogeos/cubesigner-policy-attachment/v1').value
