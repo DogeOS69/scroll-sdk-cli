@@ -1,6 +1,6 @@
 import {expect} from 'chai'
 
-import {assertProductionSignerV2Ready} from '../../../src/commands/signer/preflight.js'
+import {assertProductionSignerV2Ready, notConfiguredRotationsMessage} from '../../../src/commands/signer/preflight.js'
 
 const PUBLIC_KEY = `02${'11'.repeat(32)}`
 const NETWORK = 'testnet'
@@ -222,5 +222,10 @@ describe('signer preflight production V2 assertion', () => {
       ready: mismatch.ready,
       readyStatus: 200,
     })).to.throw('does not match /health')
+  })
+
+  it('mentions the RotateKey self-funding exception only when rotate_key is not configured', () => {
+    expect(notConfiguredRotationsMessage(['rotate_key', 'rotate_sequencer_signer'])).to.include('rotate_key, rotate_sequencer_signer').and.to.include('self-funding')
+    expect(notConfiguredRotationsMessage(['rotate_sequencer_signer'])).to.include('rotate_sequencer_signer').and.not.to.include('self-funding')
   })
 })

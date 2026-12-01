@@ -15,8 +15,8 @@ import {
 import { JsonOutputContext } from '../../utils/json-output.js'
 
 // AdvanceL1 and AdvanceL2 must serve. A rotation may instead report
-// `not_configured` (empty target allowlist): Core keeps such a row fail-closed
-// and does not count it against `production_v2_ready`. A rotation with targets
+// `not_configured` (empty target allowlist): Core approves no allowlisted
+// target for it and does not count it against `production_v2_ready`. A rotation with targets
 // that still does not serve is a misconfiguration and fails.
 const REQUIRED_SERVING_V2_CAPABILITIES = ['advance_l1', 'advance_l2'] as const
 const ROTATION_V2_CAPABILITIES = ['rotate_key', 'rotate_sequencer_signer'] as const
@@ -92,6 +92,13 @@ export function assertProductionSignerV2Ready(options: {
   return {notConfiguredRotations}
 }
 
+export function notConfiguredRotationsMessage(rotations: string[]): string {
+  const selfFunding = rotations.includes('rotate_key')
+    ? ' RotateKey can still sign the self-funding input of a replay-verified rotation.'
+    : ''
+  return `Not configured (empty allowlist, no allowlisted target, does not block readiness): ${rotations.join(', ')}.${selfFunding} Add a target only for an approved planned rotation.`
+}
+
 export class SignerPreflightCommand extends Command {
   static description = 'Probe your running attestation-signer from your own infrastructure and verify its runtime identity against your descriptor. Signers dial out to the TSO, so the probe targets the signer\'s local HTTP port. Add --require-production-ready after selecting enforcement=enforce to require dogeos-core attestation_evidence_v2 with advance_l1 and advance_l2 serving; rotate_key and rotate_sequencer_signer must serve or report not_configured (empty allowlist).'
 
@@ -161,7 +168,7 @@ export class SignerPreflightCommand extends Command {
         notConfiguredRotations = readiness.notConfiguredRotations
         json.logSuccess('Signer reports fail-closed attestation_evidence_v2 production readiness')
         if (notConfiguredRotations.length > 0) {
-          json.log(`Not configured (empty allowlist, refuses every rotation, does not block readiness): ${notConfiguredRotations.join(', ')}. Add a target only for an approved planned rotation.`)
+          json.log(notConfiguredRotationsMessage(notConfiguredRotations))
         }
       }
 

@@ -47,8 +47,10 @@ export function renderSignerOperatorPolicyTemplate(): string {
 # cache_max_bytes = 536870912
 
 # Rotation allowlists stay empty until an approved planned rotation. An empty
-# allowlist reports not_configured, refuses every rotation, and does not block
-# production V2 readiness. Never add a target only to make a rotation serve.
+# allowlist reports not_configured, approves no allowlisted target, and does not
+# block production V2 readiness. Under enforce, RotateKey can still sign the
+# self-funding input of a replay-verified rotation. Never add a target only to
+# make a rotation serve.
 # [rotation_policy]
 # allowed_next_bridge_script_hashes = ["0x<40-lowercase-hex>"]
 # allowed_next_sequencer_signers = ["0x<40-lowercase-hex>"]
