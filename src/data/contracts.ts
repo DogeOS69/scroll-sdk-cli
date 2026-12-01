@@ -3,8 +3,12 @@ import {GENESIS_PREDEPLOYS} from '../constants/deployment.js'
 
 export type DeployedContract = {
   address?: string
-  /** config.toml [accounts] keys that must pass the contract's isSenderAllowed(address). */
-  allowedSenders?: string[]
+  /**
+   * Senders that must pass the contract's isSenderAllowed(address): a
+   * config.toml [accounts] address key, and the command that records it there
+   * (for a KMS signer too).
+   */
+  allowedSenders?: {account: string; recordedBy: string}[]
   initialization?: {byteOffset: number} | {expectedAddress: string; getter: string}
   name: string
   optional?: boolean
@@ -23,7 +27,7 @@ export const contracts: DeployedContract[] = [
   {name: 'L1_GAS_PRICE_ORACLE_ADDR', owned: true, initialization: {getter: 'whitelist', expectedAddress: 'L2_WHITELIST_ADDR'}},
   // L1GasPriceOracle.setL1BaseFeeAndBlobBaseFee is onlyWhitelistedSender: the
   // fee oracle's live writes revert unless its signer is allowed here.
-  {name: 'L2_WHITELIST_ADDR', owned: true, allowedSenders: ['L2_GAS_ORACLE_SENDER_ADDR']},
+  {name: 'L2_WHITELIST_ADDR', owned: true, allowedSenders: [{account: 'L2_GAS_ORACLE_SENDER_ADDR', recordedBy: 'scrollsdk setup fee-oracle'}]},
   {name: 'L2_WDOGE_ADDR', owned: false},
   {name: 'L2_TX_FEE_VAULT_ADDR', owned: true, initialization: {getter: 'messenger', expectedAddress: 'L2_FEE_VAULT_MOAT_ADAPTER_ADDR'}},
   {name: 'L2_PROXY_ADMIN_ADDR', owned: true},

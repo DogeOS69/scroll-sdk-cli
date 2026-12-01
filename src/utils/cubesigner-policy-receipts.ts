@@ -102,7 +102,8 @@ export function resolveCubesignerPolicy(input: {
   const prepared = input.scope === 'preparation' ? selection?.expectedPolicy : undefined
   const refs = prepared ?? selection?.policyReceipts
   if (mode === 'transport_only') {
-    // Core normalizes the legacy `dogecoin` alias to mainnet before its own guard.
+    // Core parses the legacy `dogecoin` network alias as mainnet; on Core develop
+    // the CubeSigner signer also refuses transport_only on mainnet.
     if (isDogecoinMainnet(input.network)) throw new Error('CubeSigner transport_only is forbidden on mainnet')
     const warnings = ['CubeSigner transport_only does not independently verify proofs in CubeSigner; WP proof enforcement is configured separately']
     if (refs && 'attachment' in refs && refs.attachment) {

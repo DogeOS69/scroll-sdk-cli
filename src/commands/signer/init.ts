@@ -178,6 +178,16 @@ export class SignerInitCommand extends Command {
       }
 
 
+      // Validate the release pins before any key backend call, so a mainnet
+      // init without them fails before touching KMS.
+      const releasePinLines = renderSignerReleasePins({
+        allowedGitCommit: flags['allowed-git-commit'] || readEnvValue(existingEnv, 'ATTESTATION_SIGNER_ALLOWED_GIT_COMMIT'),
+        allowedReleaseVersion: flags['allowed-release-version'] || readEnvValue(existingEnv, 'ATTESTATION_SIGNER_ALLOWED_RELEASE_VERSION'),
+        allowedSigningPolicyVersion: flags['allowed-signing-policy-version']
+          || readEnvValue(existingEnv, 'ATTESTATION_SIGNER_ALLOWED_SIGNING_POLICY_VERSION'),
+        network: flags.network,
+      })
+
       const backendLines: string[] = []
       let publicKey: string
       let kmsKeyId: string | undefined
@@ -219,14 +229,6 @@ export class SignerInitCommand extends Command {
         publicKey = PrivateKey.fromWIF(wif).toPublicKey().toString().toLowerCase()
         backendLines.push('ATTESTATION_SIGNER_BACKEND=local', `ATTESTATION_SIGNER_WIF=${wif}`)
       }
-
-      const releasePinLines = renderSignerReleasePins({
-        allowedGitCommit: flags['allowed-git-commit'] || readEnvValue(existingEnv, 'ATTESTATION_SIGNER_ALLOWED_GIT_COMMIT'),
-        allowedReleaseVersion: flags['allowed-release-version'] || readEnvValue(existingEnv, 'ATTESTATION_SIGNER_ALLOWED_RELEASE_VERSION'),
-        allowedSigningPolicyVersion: flags['allowed-signing-policy-version']
-          || readEnvValue(existingEnv, 'ATTESTATION_SIGNER_ALLOWED_SIGNING_POLICY_VERSION'),
-        network: flags.network,
-      })
 
       // A complete deployment env: point the compose env_file directly at
       // this file (or copy it next to docker-compose.yml) — nothing else to

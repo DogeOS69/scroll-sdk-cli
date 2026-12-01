@@ -248,7 +248,7 @@ describe('test contracts (L2 and preinstalls)', () => {
 
   it('fails when the fee oracle signer address is missing or unreadable', async () => {
     fs.writeFileSync(path.join(dir, 'config.toml'), toml.stringify({accounts: {OWNER_ADDR: owner}, frontend: {EXTERNAL_RPC_URI_L2: rpcUrl}}))
-    expect(await expectFailure()).to.include('Missing or invalid L2_GAS_ORACLE_SENDER_ADDR in config.toml [accounts]')
+    expect(await expectFailure()).to.include('Missing or invalid L2_GAS_ORACLE_SENDER_ADDR in config.toml [accounts]; scrollsdk setup fee-oracle records it')
     fs.writeFileSync(path.join(dir, 'config.toml'), toml.stringify({accounts: {L2_GAS_ORACLE_SENDER_ADDR: gasOracleSender, OWNER_ADDR: owner}, frontend: {EXTERNAL_RPC_URI_L2: rpcUrl}}))
     getterResults.set(`${addresses.L2_WHITELIST_ADDR}:${isSenderAllowedCall(gasOracleSender)}`, null)
     expect(await expectFailure()).to.include('Unable to check isSenderAllowed(L2_GAS_ORACLE_SENDER_ADDR)')

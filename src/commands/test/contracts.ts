@@ -129,10 +129,10 @@ export default class TestContracts extends Command {
     accounts: Record<string, unknown>,
     problems: string[],
   ): Promise<void> {
-    for (const account of contract.allowedSenders ?? []) {
+    for (const {account, recordedBy} of contract.allowedSenders ?? []) {
       const sender = accounts[account]
       if (typeof sender !== 'string' || !ethers.isAddress(sender) || sender === ethers.ZeroAddress) {
-        problems.push(`Missing or invalid ${account} in config.toml [accounts]`)
+        problems.push(`Missing or invalid ${account} in config.toml [accounts]; ${recordedBy} records it`)
         continue
       }
 
@@ -214,7 +214,7 @@ export default class TestContracts extends Command {
         const checks = ['Deployed']
         if (contract.initialization) checks.push('Initialized')
         if (contract.owned) checks.push('Correctly Owned')
-        if (contract.allowedSenders?.length) checks.push(`Allows ${contract.allowedSenders.join(', ')}`)
+        if (contract.allowedSenders?.length) checks.push(`Allows ${contract.allowedSenders.map(sender => sender.account).join(', ')}`)
         this.log(chalk.green(`[ok] ${contract.name} (${link}): ${checks.join(', ')}`))
       }
     }

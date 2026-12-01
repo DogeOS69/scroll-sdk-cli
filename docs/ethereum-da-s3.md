@@ -331,7 +331,7 @@ The resolver requests
 | `enabled` | yes | submitter, l1-interface, withdrawal-processor, Reth | Enables S3 upload and readback when `true`. |
 | `bucket` | yes when enabled | eth-da-submitter | Name of an existing bucket; create it with the infrastructure templates. |
 | `region` | yes when enabled | eth-da-submitter | Bucket region. Must match the real bucket region. |
-| `publicBaseUrl` | no; derived from `bucket` and `region` when omitted | l1-interface, withdrawal-processor, Proof Coordinator, Reth | HTTP base URL used for `GET {base}/{keyPrefix}/{0x-versioned-hash}`. See [Rules for `publicBaseUrl`](#rules-for-publicbaseurl). |
+| `publicBaseUrl` | yes when `endpointUrl` is set; otherwise derived from `bucket` and `region` when omitted | l1-interface, withdrawal-processor, Proof Coordinator, Reth | HTTP base URL used for `GET {base}/{keyPrefix}/{0x-versioned-hash}`. See [Rules for `publicBaseUrl`](#rules-for-publicbaseurl). |
 | `keyPrefix` | no | submitter and readers | Shared object-key prefix appended between the base URL/bucket and the versioned hash. |
 | `timeoutMs` | no | l1-interface, withdrawal-processor | HTTP GET timeout. `15000` is a reasonable starting point. |
 | `treatForbiddenAsMissing` | no | l1-interface, withdrawal-processor | Keep `false` unless the endpoint intentionally uses 403 for absent objects. |

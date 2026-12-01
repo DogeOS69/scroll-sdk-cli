@@ -869,7 +869,7 @@ export function validateDogeConfigEthereumDaForPrep(ethereumDa: DogeConfig['ethe
       region: optionalConfigString(s3Archive?.region),
     }).errors)
   } else if (isDogecoinMainnet(dogecoinNetwork)) {
-    errors.push(DOGECOIN_MAINNET_BLOB_ARCHIVE_REQUIRED)
+    pushConfigValidationError(errors, 'ethereumDa.blobArchive.s3.enabled', DOGECOIN_MAINNET_BLOB_ARCHIVE_REQUIRED)
   }
 
   if (errors.length > 0) {

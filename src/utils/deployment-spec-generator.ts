@@ -958,6 +958,13 @@ export function validateDeploymentSpec(rawSpec: DeploymentSpec): ValidationResul
 
     validateOptionalHttpUrl('ethereumDa.blobArchive.s3.publicBaseUrl', ethereumDaS3Archive.publicBaseUrl)
     validateOptionalHttpUrl('ethereumDa.blobArchive.s3.endpointUrl', ethereumDaS3Archive.endpointUrl)
+    if (ethereumDaS3Archive.endpointUrl && !ethereumDaS3Archive.publicBaseUrl?.trim()) {
+      // The derived default is the AWS S3 URL for bucket and region, which an
+      // S3-compatible endpoint does not serve.
+      pushInvalidEthereumDaConfigError('ethereumDa.blobArchive.s3.publicBaseUrl',
+        'ethereumDa.blobArchive.s3.publicBaseUrl is required when endpointUrl is set; the derived default is the AWS S3 URL for bucket and region')
+    }
+
     const publicBaseUrlFindings = s3ArchivePublicBaseUrlFindings(ethereumDaS3Archive)
     for (const message of publicBaseUrlFindings.errors) pushInvalidEthereumDaConfigError('ethereumDa.blobArchive.s3.publicBaseUrl', message)
     for (const message of publicBaseUrlFindings.warnings) warnings.push({message, path: 'ethereumDa.blobArchive.s3.publicBaseUrl'})

@@ -88,6 +88,7 @@ export function s3ArchivePublicBaseUrlFindings(config: S3ArchiveUrlConfig, path 
   if (url.search || raw.includes('?')) findings.errors.push(`${path} must not contain a query string`)
   if (url.hash || raw.includes('#')) findings.errors.push(`${path} must not contain a fragment`)
 
+  if (url.pathname.includes('//')) findings.errors.push(`${path} must not contain empty path segments ("//")`)
   const segments = url.pathname.split('/').filter(Boolean)
   const keyPrefix = keyPrefixOrEmpty(config.keyPrefix)
   const readers = `readers request {publicBaseUrl}/${keyPrefix ? `${keyPrefix}/` : ''}<0x-versioned-hash>`
@@ -134,7 +135,7 @@ function awsS3PublicBaseUrlErrors(
   const bucketSegments = s3Host.bucket || !urlBucket ? 0 : 1
   if (!urlBucket) {
     errors.push(`${path} is an S3 endpoint without a bucket; use https://<bucket>.s3.<region>.amazonaws.com`)
-  } else if (bucket && urlBucket !== bucket) {
+  } else if (bucket && urlBucket.toLowerCase() !== bucket.toLowerCase()) {
     errors.push(`${path} names S3 bucket ${urlBucket} but ethereumDa.blobArchive.s3.bucket is ${bucket}`)
   }
 

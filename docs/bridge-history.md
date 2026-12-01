@@ -69,8 +69,9 @@ selected provider. Never place credentials in Helm values or committed files.
 
 The Dogecoin node behind `DOGEOS_BRIDGE_HISTORY_DOGECOIN_RPC__URL` must run with
 `-txindex` (`txindex=1`). The service fetches deposits by txid with
-`getrawtransaction`; without the index every txid the store does not already
-know answers 502 `upstream`. It does not check the index at startup. The
+`getrawtransaction`; without the index the node answers RPC error -5 for every
+txid the store does not already know, and the service reports those deposits as
+unknown (404 `not_found`), not as an upstream error. It does not check the index at startup. The
 CLI-generated in-cluster Dogecoin values set `txindex=1`. When
 `dogecoin.kubernetes.rpcUrl` (`kubernetes.rpcUrl` in doge-config) points at
 another node, the CLI cannot see that node's configuration and does not check

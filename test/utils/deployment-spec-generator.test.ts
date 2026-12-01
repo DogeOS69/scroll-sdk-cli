@@ -37,10 +37,6 @@ const TEST_PRIVATE_KEYS = {
   GAS_L2_PK: '0x5555555555555555555555555555555555555555555555555555555555555555',
 } as const
 
-/**
- * Minimal valid DeploymentSpec fixture for testing generators.
- * Contains all required fields with sensible defaults.
- */
 const MAINNET_BLOB_ARCHIVE = {s3: {bucket: 'dogeos-mainnet-da', enabled: true, keyPrefix: 'dogeos-mainnet/blobs', region: 'us-west-2'}}
 
 function archiveErrors(network: DeploymentSpec['dogecoin']['network'], blobArchive?: NonNullable<DeploymentSpec['ethereumDa']>['blobArchive']) {
@@ -61,6 +57,10 @@ function publicBaseUrlFindings(publicBaseUrl: string) {
   };
 }
 
+/**
+ * Minimal valid DeploymentSpec fixture for testing generators.
+ * Contains all required fields with sensible defaults.
+ */
 function createMinimalSpec(overrides?: Partial<DeploymentSpec>): DeploymentSpec {
   return {
     accounts: {
@@ -612,6 +612,16 @@ describe('deployment-spec-generator', () => {
       }
     });
 
+    it('requires publicBaseUrl when the archive uses a custom S3 endpoint', () => {
+      const spec = createMinimalSpec();
+      spec.ethereumDa!.blobArchive = {s3: {bucket: 'dogeos-da', enabled: true, endpointUrl: 'http://minio.default.svc.cluster.local:9000', region: 'us-east-1'}};
+      const errors = validateDeploymentSpec(spec).errors.filter(error => error.path === 'ethereumDa.blobArchive.s3.publicBaseUrl');
+      expect(errors).to.have.length(1);
+      expect(errors[0].message).to.include('required when endpointUrl is set');
+      spec.ethereumDa!.blobArchive.s3!.publicBaseUrl = 'http://minio.default.svc.cluster.local:9000/dogeos-da';
+      expect(validateDeploymentSpec(spec).errors.filter(error => error.path === 'ethereumDa.blobArchive.s3.publicBaseUrl')).to.have.length(0);
+    });
+
     it('ties an S3 publicBaseUrl to the archive bucket, region and key prefix', () => {
       for (const ok of [
         'https://dogeos-da.s3.us-west-2.amazonaws.com',
@@ -639,6 +649,9 @@ describe('deployment-spec-generator', () => {
         expect(errors, bad).to.have.length(1);
         expect(errors[0], bad).to.include(expected);
       }
+
+      const emptySegment = publicBaseUrlFindings('https://dogeos-da.s3.us-west-2.amazonaws.com//');
+      expect(emptySegment.errors.some(error => error.includes('must not contain empty path segments'))).to.equal(true);
 
       const doubled = publicBaseUrlFindings('https://da-archive.example.com/testnet/eth-da/blobs/v1/');
       expect(doubled.errors).to.deep.equal([]);
