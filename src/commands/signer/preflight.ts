@@ -14,12 +14,17 @@ import {
 } from '../../utils/attestation-signer-descriptor.js'
 import { JsonOutputContext } from '../../utils/json-output.js'
 
-const REQUIRED_PRODUCTION_V2_CAPABILITIES = [
-  'advance_l1',
-  'advance_l2',
-  'rotate_key',
-  'rotate_sequencer_signer',
-] as const
+// AdvanceL1 and AdvanceL2 must serve. A rotation may instead report
+// `not_configured` (empty target allowlist): Core keeps such a row fail-closed
+// and does not count it against `production_v2_ready`. A rotation with targets
+// that still does not serve is a misconfiguration and fails.
+const REQUIRED_SERVING_V2_CAPABILITIES = ['advance_l1', 'advance_l2'] as const
+const ROTATION_V2_CAPABILITIES = ['rotate_key', 'rotate_sequencer_signer'] as const
+
+export interface ProductionSignerV2Readiness {
+  /** Rotation capabilities that report `not_configured` (empty allowlist). */
+  notConfiguredRotations: string[]
+}
 
 export function assertProductionSignerV2Ready(options: {
   expectedNetwork: string
@@ -27,7 +32,7 @@ export function assertProductionSignerV2Ready(options: {
   policy: Record<string, unknown>
   ready: Record<string, unknown>
   readyStatus: number
-}): void {
+}): ProductionSignerV2Readiness {
   const {policy, ready} = options
   if (policy.contract !== 'attestation_evidence_v2') {
     throw new Error(`/policy contract must be attestation_evidence_v2 (got ${JSON.stringify(policy.contract)})`)
@@ -49,15 +54,29 @@ export function assertProductionSignerV2Ready(options: {
   const rows = policy.v2_capabilities as Array<Record<string, unknown>>
   const names = rows.map(row => row.capability)
   const blocked: string[] = []
-  for (const capability of REQUIRED_PRODUCTION_V2_CAPABILITIES) {
-    const matches = rows.filter(row => row.capability === capability)
+  const notConfiguredRotations: string[] = []
+  const row = (capability: string): Record<string, unknown> => {
+    const matches = rows.filter(r => r.capability === capability)
     if (matches.length !== 1) {
       throw new Error(`/policy must contain exactly one ${capability} capability row (found ${matches.length})`)
     }
 
-    if (matches[0].production_serving !== true) {
-      blocked.push(`${capability}=${String(matches[0].production_block || 'unknown')}`)
-    }
+    return matches[0]
+  }
+
+  const blockedEntry = (capability: string, r: Record<string, unknown>): string =>
+    `${capability}=${String(r.production_block || 'unknown')}`
+
+  for (const capability of REQUIRED_SERVING_V2_CAPABILITIES) {
+    const r = row(capability)
+    if (r.production_serving !== true) blocked.push(blockedEntry(capability, r))
+  }
+
+  for (const capability of ROTATION_V2_CAPABILITIES) {
+    const r = row(capability)
+    if (r.production_serving === true) continue
+    if (r.not_configured === true) notConfiguredRotations.push(capability)
+    else blocked.push(blockedEntry(capability, r))
   }
 
   if (new Set(names).size !== names.length) throw new Error('/policy contains duplicate V2 capability rows')
@@ -69,10 +88,12 @@ export function assertProductionSignerV2Ready(options: {
       `/ready returned HTTP ${options.readyStatus}; production V2 is not ready${blocked.length > 0 ? `; blocked: ${blocked.join(', ')}` : ''}`,
     )
   }
+
+  return {notConfiguredRotations}
 }
 
 export class SignerPreflightCommand extends Command {
-  static description = 'Probe your running attestation-signer from your own infrastructure and verify its runtime identity against your descriptor. Signers dial out to the TSO, so the probe targets the signer\'s local HTTP port. Add --require-production-ready after selecting enforcement=enforce to require dogeos-core attestation_evidence_v2 and all four production capabilities.'
+  static description = 'Probe your running attestation-signer from your own infrastructure and verify its runtime identity against your descriptor. Signers dial out to the TSO, so the probe targets the signer\'s local HTTP port. Add --require-production-ready after selecting enforcement=enforce to require dogeos-core attestation_evidence_v2 with advance_l1 and advance_l2 serving; rotate_key and rotate_sequencer_signer must serve or report not_configured (empty allowlist).'
 
   static examples = [
     '$ scrollsdk signer preflight --dir signer-partner-a-signer-0',
@@ -86,7 +107,7 @@ export class SignerPreflightCommand extends Command {
     'expected-public-key': Flags.string({ description: 'Fail unless the runtime public key equals this compressed secp256k1 key (with --dir, defaults to the descriptor publicKey)' }),
     json: Flags.boolean({ default: false, description: 'Output structured JSON' }),
     network: Flags.string({ description: 'Expected Dogecoin network (defaults to descriptor network with --dir, else to the network reported by /health)', options: [...ATTESTATION_SIGNER_NETWORKS] }),
-    'require-production-ready': Flags.boolean({default: false, description: 'Also require /ready and /policy to prove all four attestation_evidence_v2 production capabilities are serving'}),
+    'require-production-ready': Flags.boolean({default: false, description: 'Also require /ready and /policy to prove attestation_evidence_v2 production readiness: advance_l1 and advance_l2 serving, each rotation serving or not_configured'}),
   }
 
   async run(): Promise<void> {
@@ -122,13 +143,14 @@ export class SignerPreflightCommand extends Command {
       }
 
       let productionReady = false
+      let notConfiguredRotations: string[] | undefined
       if (flags['require-production-ready']) {
         const [ready, policy] = await Promise.all([
           fetchSignerJson(endpoint, '/ready', undefined, probe),
           fetchSignerJson(endpoint, '/policy', undefined, probe),
         ])
         if (policy.status !== 200) throw new Error(`${policy.url} returned HTTP ${policy.status}`)
-        assertProductionSignerV2Ready({
+        const readiness = assertProductionSignerV2Ready({
           expectedNetwork: network,
           expectedPublicKey: health.publicKey,
           policy: policy.body,
@@ -136,10 +158,14 @@ export class SignerPreflightCommand extends Command {
           readyStatus: ready.status,
         })
         productionReady = true
+        notConfiguredRotations = readiness.notConfiguredRotations
         json.logSuccess('Signer reports fail-closed attestation_evidence_v2 production readiness')
+        if (notConfiguredRotations.length > 0) {
+          json.log(`Not configured (empty allowlist, refuses every rotation, does not block readiness): ${notConfiguredRotations.join(', ')}. Add a target only for an approved planned rotation.`)
+        }
       }
 
-      if (flags.json) json.success({endpoint, network, productionReady, publicKey: health.publicKey})
+      if (flags.json) json.success({endpoint, network, productionReady, publicKey: health.publicKey, ...(notConfiguredRotations && {notConfiguredRotations})})
       else this.log(chalk.green('Preflight passed.'))
     } catch (error) {
       json.error('E803_SIGNER_PREFLIGHT_FAILED', error instanceof Error ? error.message : String(error), 'CONFIGURATION', true)

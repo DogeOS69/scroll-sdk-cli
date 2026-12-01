@@ -46,7 +46,9 @@ export function renderSignerOperatorPolicyTemplate(): string {
 # cache_max_entries = 64
 # cache_max_bytes = 536870912
 
-# Both non-empty allowlists are required for production V2 readiness.
+# Rotation allowlists stay empty until an approved planned rotation. An empty
+# allowlist reports not_configured, refuses every rotation, and does not block
+# production V2 readiness. Never add a target only to make a rotation serve.
 # [rotation_policy]
 # allowed_next_bridge_script_hashes = ["0x<40-lowercase-hex>"]
 # allowed_next_sequencer_signers = ["0x<40-lowercase-hex>"]
