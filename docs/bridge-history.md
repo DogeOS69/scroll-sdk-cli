@@ -67,6 +67,25 @@ references use the configured secret prefix and region/project. Kubernetes
 Secret mode omits ExternalSecrets. Use the existing upload workflow for the
 selected provider. Never place credentials in Helm values or committed files.
 
+The Dogecoin node behind `DOGEOS_BRIDGE_HISTORY_DOGECOIN_RPC__URL` must run with
+`-txindex` (`txindex=1`). The service fetches deposits by txid with
+`getrawtransaction`; without the index every txid the store does not already
+know answers 502 `upstream`. It does not check the index at startup. The
+CLI-generated in-cluster Dogecoin values set `txindex=1`. When
+`dogecoin.kubernetes.rpcUrl` (`kubernetes.rpcUrl` in doge-config) points at
+another node, the CLI cannot see that node's configuration and does not check
+it: confirm it yourself. Turning the index on for a node that has already
+synced needs a one-time `-reindex`. To confirm it, ask the node for the coinbase
+of block 1, which only the transaction index can serve:
+
+```bash
+hash=$(dogecoin-cli getblockhash 1)
+txid=$(dogecoin-cli getblock "$hash" true | jq -r '.tx[0]')
+dogecoin-cli getrawtransaction "$txid"   # error -5 means no -txindex
+```
+
+Dogecoin Core 1.14 has no `getindexinfo`, so this lookup is the check.
+
 Portal receives `REACT_APP_HISTORY_API_URI = "/api/history/v1"`. There is no legacy
 API fallback. The old `0.3.0-test.20261011.4` Portal image is rejected when history
 is enabled. Set presentation-only values in `values/frontends-config.yaml`:

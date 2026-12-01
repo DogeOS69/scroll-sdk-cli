@@ -167,10 +167,20 @@ component header, and writes `build-receipt.json`
 Wasm path, sha256 and size) next to the Wasm. Keep each generation in a new
 directory.
 
-`PROOF_RESOLVER_BASE_URL` below must equal the artifact origin and base path
-compiled into that release's policy, and the generated WP
-`proof_system.signer_proof_artifact_base_url`, normalized to end in `/`.
-For S3 this includes the configured key prefix, for example
+`PROOF_RESOLVER_BASE_URL` below is the generated WP
+`proof_system.signer_proof_artifact_base_url` followed by one `/`. Core's
+topology compiler renders the WP value without a trailing slash, while Core's
+policy release values step requires a canonical path that ends in `/` and
+compiles origin and path into the policy unchanged. Pass `PROOF_RESOLVER_BASE_URL`,
+with its slash, to that step and to `setup cubesigner-policy resolver --base-url`,
+which also requires the trailing slash but records only the host.
+`setup cubesigner-policy prepare-input --resolver-base-url` accepts either form:
+it strips the trailing slash and records the result as the release's
+`bindings.proofArtifactBaseUrl`. Activation compares that recorded value
+exactly with the WP value, so leave the WP value as the compiler rendered it.
+A test report that carries bindings is also compared exactly, so its
+`proofArtifactBaseUrl` is written without the slash too.
+For S3 the base includes the configured key prefix, for example
 `https://<bucket>.s3.<region>.amazonaws.com/<deployment-prefix>/`.
 Proof references contain logical keys; the storage layer adds that prefix.
 Using only the bucket root when a prefix is configured produces a URL mismatch.
