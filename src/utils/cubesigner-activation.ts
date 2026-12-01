@@ -15,6 +15,7 @@ import {matchesCubesignerOrganization} from './cubesigner-organization.js'
 import {cubesignerPolicyEnvironment, resolveCubesignerPolicy} from './cubesigner-policy-receipts.js'
 import {cubesignerSessionExpiration} from './cubesigner-session-format.js'
 import {jsonContentEqual} from './json-content.js'
+import {isDogecoinMainnet} from './mainnet-proof-posture.js'
 import {localPath, writeJson} from './preparation-io.js'
 import {proofFileHash, proofRegularFile} from './proof-software-release.js'
 import {safeErrorMessage} from './safe-error-message.js'
@@ -150,7 +151,7 @@ export async function verifyCubesignerActivation(options: {
   requirePolicy(policy.name === name && policy.version === Number(version.slice(1)) && policy.policy_type === 'Wasm' && /^NamedPolicy#[\da-f-]{36}$/.test(policy.policy_id)
     && policy.rules?.length === 1 && policy.rules[0].hash === resolved.policy.policyArtifactDigest.replace('sha256:', '0x'), 'Remote immutable policy/version/Wasm mismatch')
   const observed: any = await client.key(key.roleId, key.keyId)
-  requirePolicy(observed.key_type === (config.network === 'mainnet' ? 'SecpDogeAddr' : 'SecpDogeTestAddr'), 'Provider key type does not match the selected network')
+  requirePolicy(observed.key_type === (isDogecoinMainnet(config.network) ? 'SecpDogeAddr' : 'SecpDogeTestAddr'), 'Provider key type does not match the selected network')
   if (policyRelease.bindings) requirePolicy(normalizeCompressedSecp256k1PublicKey(observed.public_key, 'provider key') === policyRelease.bindings.teePublicKey, 'Remote public key differs from the genesis Bridge')
   const expectedPolicy = [{RequireRoleSession: [key.roleId]}, `${policy.policy_id}/${version}`]
   requirePolicy(observed.key_id === key.keyId && observed.material_id === key.materialId && observed.enabled === true && isDeepStrictEqual(observed.policy, expectedPolicy), 'Attachment pending or key/role/policy drift; approval must be executed')
@@ -239,7 +240,7 @@ async function verifyTransportActivation(options: {
   const config = toml.parse(fs.readFileSync(configFile, 'utf8')) as unknown as DogeConfig
   const selection = config.cubesigner
   const keys = (selection?.roles ?? []).flatMap(role => role.keys.map(key => ({...key, keyId: key.key_id, materialId: key.material_id, roleId: role.role_id})))
-  requirePolicy(selection?.mode === 'transport_only' && config.network !== 'mainnet' && keys.length === 1, 'Transport activation requires an explicit non-mainnet mode and one key/role')
+  requirePolicy(selection?.mode === 'transport_only' && !isDogecoinMainnet(config.network) && keys.length === 1, 'Transport activation requires an explicit non-mainnet mode and one key/role')
   const resolved = resolveCubesignerPolicy({deploymentDir: root, keys, network: config.network, selection})
   // Non-mainnet transport mode still verifies any explicitly selected policy receipts.
   const policy = selection.policyReceipts ? resolveCubesignerPolicy({deploymentDir: root, keys, network: config.network, selection: {...selection, mode: 'production_verifier_key_policy'}}).policy : resolved.policy

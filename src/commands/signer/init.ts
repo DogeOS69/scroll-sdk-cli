@@ -34,10 +34,20 @@ export function renderSignerReleasePins(options: {
   allowedGitCommit?: string
   allowedReleaseVersion?: string
   allowedSigningPolicyVersion?: string
+  network?: string
 }): string[] {
   const releaseVersion = options.allowedReleaseVersion?.trim()
   const gitCommit = options.allowedGitCommit?.trim().toLowerCase()
   const signingPolicyVersion = options.allowedSigningPolicyVersion?.trim() || '1'
+
+  // The mainnet env selects [policy] mode = "enforce", and under enforce Core's
+  // attestation signer refuses to start unless the release envelope (release
+  // version, git commit, signing policy version) is set and matches the binary.
+  if (options.network === 'mainnet' && (!releaseVersion || !gitCommit)) {
+    throw new Error('--network mainnet requires --allowed-release-version and --allowed-git-commit from the approved signer image: '
+      + 'the mainnet signer runs policy mode enforce, which refuses to start unless ATTESTATION_SIGNER_ALLOWED_RELEASE_VERSION, '
+      + 'ATTESTATION_SIGNER_ALLOWED_GIT_COMMIT and ATTESTATION_SIGNER_ALLOWED_SIGNING_POLICY_VERSION match the binary')
+  }
 
   if (Boolean(releaseVersion) !== Boolean(gitCommit)) {
     throw new Error('--allowed-release-version and --allowed-git-commit must be provided together')
@@ -57,8 +67,8 @@ export function renderSignerReleasePins(options: {
   }
 
   return [
-    '# Image release-policy pins. The first two are mandatory when the post-genesis',
-    '# policy bundle selects enforcement=enforce; obtain them from the approved image.',
+    '# Image release-policy pins. All three are mandatory when the signer runs',
+    '# policy mode enforce (always on mainnet); obtain them from the approved image.',
     ...(releaseVersion && gitCommit
       ? [
           `ATTESTATION_SIGNER_ALLOWED_RELEASE_VERSION=${releaseVersion}`,
@@ -131,8 +141,8 @@ export class SignerInitCommand extends Command {
   ]
 
   static flags = {
-    'allowed-git-commit': Flags.string({ description: 'Production release-policy pin: full 40-character git commit embedded in the approved signer image; must be paired with --allowed-release-version' }),
-    'allowed-release-version': Flags.string({ description: 'Production release-policy pin: Cargo release version embedded in the approved signer image; must be paired with --allowed-git-commit' }),
+    'allowed-git-commit': Flags.string({ description: 'Production release-policy pin, required on mainnet: full 40-character git commit embedded in the approved signer image; must be paired with --allowed-release-version' }),
+    'allowed-release-version': Flags.string({ description: 'Production release-policy pin, required on mainnet: Cargo release version embedded in the approved signer image; must be paired with --allowed-git-commit' }),
     'allowed-signing-policy-version': Flags.string({ default: '1', description: 'Signer binary policy version approved by the operator (written to attestation-signer.env)' }),
     'aws-profile': Flags.string({ description: 'AWS CLI profile for KMS calls (aws-kms backend)' }),
     backend: Flags.string({ default: 'local', description: 'Key backend', options: ['local', 'aws-kms'] }),
@@ -167,6 +177,16 @@ export class SignerInitCommand extends Command {
         return
       }
 
+
+      // Validate the release pins before any key backend call, so a mainnet
+      // init without them fails before touching KMS.
+      const releasePinLines = renderSignerReleasePins({
+        allowedGitCommit: flags['allowed-git-commit'] || readEnvValue(existingEnv, 'ATTESTATION_SIGNER_ALLOWED_GIT_COMMIT'),
+        allowedReleaseVersion: flags['allowed-release-version'] || readEnvValue(existingEnv, 'ATTESTATION_SIGNER_ALLOWED_RELEASE_VERSION'),
+        allowedSigningPolicyVersion: flags['allowed-signing-policy-version']
+          || readEnvValue(existingEnv, 'ATTESTATION_SIGNER_ALLOWED_SIGNING_POLICY_VERSION'),
+        network: flags.network,
+      })
 
       const backendLines: string[] = []
       let publicKey: string
@@ -209,13 +229,6 @@ export class SignerInitCommand extends Command {
         publicKey = PrivateKey.fromWIF(wif).toPublicKey().toString().toLowerCase()
         backendLines.push('ATTESTATION_SIGNER_BACKEND=local', `ATTESTATION_SIGNER_WIF=${wif}`)
       }
-
-      const releasePinLines = renderSignerReleasePins({
-        allowedGitCommit: flags['allowed-git-commit'] || readEnvValue(existingEnv, 'ATTESTATION_SIGNER_ALLOWED_GIT_COMMIT'),
-        allowedReleaseVersion: flags['allowed-release-version'] || readEnvValue(existingEnv, 'ATTESTATION_SIGNER_ALLOWED_RELEASE_VERSION'),
-        allowedSigningPolicyVersion: flags['allowed-signing-policy-version']
-          || readEnvValue(existingEnv, 'ATTESTATION_SIGNER_ALLOWED_SIGNING_POLICY_VERSION'),
-      })
 
       // A complete deployment env: point the compose env_file directly at
       // this file (or copy it next to docker-compose.yml) — nothing else to

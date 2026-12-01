@@ -1909,10 +1909,12 @@ USAGE
     <value>] [--json] [--kms-key-id <value>] [--kms-region <value>] [--network mainnet|regtest|testnet] [--out <value>]
 
 FLAGS
-  --allowed-git-commit=<value>              Production release-policy pin: full 40-character git commit embedded in the
-                                            approved signer image; must be paired with --allowed-release-version
-  --allowed-release-version=<value>         Production release-policy pin: Cargo release version embedded in the
-                                            approved signer image; must be paired with --allowed-git-commit
+  --allowed-git-commit=<value>              Production release-policy pin, required on mainnet: full 40-character git
+                                            commit embedded in the approved signer image; must be paired with
+                                            --allowed-release-version
+  --allowed-release-version=<value>         Production release-policy pin, required on mainnet: Cargo release version
+                                            embedded in the approved signer image; must be paired with
+                                            --allowed-git-commit
   --allowed-signing-policy-version=<value>  [default: 1] Signer binary policy version approved by the operator (written
                                             to attestation-signer.env)
   --aws-profile=<value>                     AWS CLI profile for KMS calls (aws-kms backend)
@@ -2038,7 +2040,7 @@ _See code: [src/commands/signer/preflight.ts](https://github.com/dogeos69/scroll
 
 ## `scrollsdk test contracts`
 
-Test L2 contracts and preinstalls by checking deployment, initialization and ownership
+Test L2 contracts and preinstalls by checking deployment, initialization, ownership and the fee oracle signer whitelist
 
 ```
 USAGE
@@ -2052,7 +2054,7 @@ FLAGS
                                    runtime codehash check (requires Docker)
 
 DESCRIPTION
-  Test L2 contracts and preinstalls by checking deployment, initialization and ownership
+  Test L2 contracts and preinstalls by checking deployment, initialization, ownership and the fee oracle signer whitelist
 ```
 
 _See code: [src/commands/test/contracts.ts](https://github.com/dogeos69/scroll-sdk-cli/blob/v0.1.3/src/commands/test/contracts.ts)_

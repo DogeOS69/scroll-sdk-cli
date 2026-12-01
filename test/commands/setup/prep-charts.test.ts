@@ -866,6 +866,28 @@ describe('setup prep-charts eth-da-submitter updates', () => {
     })).not.to.throw()
   })
 
+  it('requires the S3 blob archive for Dogecoin mainnet doge-config only', () => {
+    const archive = {blobArchive: {s3: {bucket: 'dogeos-mainnet-da', enabled: true, region: 'us-west-2'}}}
+    for (const network of ['mainnet', 'dogecoin']) {
+      expect(() => validateDogeConfigEthereumDaForPrep({}, network)).to.throw(/Dogecoin mainnet requires ethereumDa\.blobArchive\.s3\.enabled=true/)
+      expect(() => validateDogeConfigEthereumDaForPrep({blobArchive: {s3: {enabled: 'false'}}}, network)).to.throw(/Dogecoin mainnet requires/)
+      expect(() => validateDogeConfigEthereumDaForPrep(archive, network)).not.to.throw()
+    }
+
+    for (const network of ['testnet', 'regtest', undefined]) {
+      expect(() => validateDogeConfigEthereumDaForPrep({}, network)).not.to.throw()
+    }
+  })
+
+  it('rejects an S3 publicBaseUrl that does not match the archive bucket', () => {
+    const s3 = {bucket: 'dogeos-da', enabled: true, keyPrefix: 'testnet/blobs', region: 'us-west-2'}
+    expect(() => validateDogeConfigEthereumDaForPrep({blobArchive: {s3: {...s3, publicBaseUrl: 'https://dogeos-da.s3.us-west-2.amazonaws.com/'}}})).not.to.throw()
+    expect(() => validateDogeConfigEthereumDaForPrep({blobArchive: {s3: {...s3, publicBaseUrl: 'https://cdn.example.com/'}}})).not.to.throw()
+    expect(() => validateDogeConfigEthereumDaForPrep({blobArchive: {s3: {...s3, publicBaseUrl: 'https://other.s3.us-west-2.amazonaws.com/'}}})).to.throw(/names S3 bucket other/)
+    expect(() => validateDogeConfigEthereumDaForPrep({blobArchive: {s3: {...s3, publicBaseUrl: 'https://dogeos-da.s3.us-west-2.amazonaws.com/testnet/blobs'}}})).to.throw(/bucket root/)
+    expect(() => validateDogeConfigEthereumDaForPrep({blobArchive: {s3: {...s3, publicBaseUrl: 'https://cdn.example.com/?sig=1'}}})).to.throw(/query string/)
+  })
+
   it('validates removed batch fields, sidecar, and publish fields', () => {
     expect(() => validateDogeConfigEthereumDaForPrep({
       batch: {

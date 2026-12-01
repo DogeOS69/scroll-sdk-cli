@@ -14,6 +14,8 @@ import {preinstalledContracts} from '../../../src/data/preinstalled-contracts.js
 const execFileAsync = promisify(execFile)
 const cli = path.resolve('bin/run.js')
 const owner = '0x0000000000000000000000000000000000000001'
+const gasOracleSender = '0x00000000000000000000000000000000000000aa'
+const isSenderAllowedCall = (sender: string) => new ethers.Interface(['function isSenderAllowed(address) view returns (bool)']).encodeFunctionData('isSenderAllowed', [sender])
 const addresses = Object.fromEntries(contracts.filter(contract => !contract.address).map((contract, index) => [contract.name, `0x${(index + 100).toString(16).padStart(40, '0')}`]))
 const genesisAddresses = {
   BLOCK_HASH_HISTORY_ADDR: '0x0000f90827f1c53a10cb7a02335b175320002935',
@@ -79,6 +81,7 @@ describe('test contracts (L2 and preinstalls)', () => {
       [`${addresses.L1_GAS_PRICE_ORACLE_ADDR}:${ethers.id('whitelist()').slice(0, 10)}`, addresses.L2_WHITELIST_ADDR],
       [`${addresses.L2_MESSAGE_QUEUE_ADDR}:${ethers.id('messenger()').slice(0, 10)}`, addresses.L2_DOGEOS_MESSENGER_PROXY_ADDR],
       [`${addresses.L2_TX_FEE_VAULT_ADDR}:${ethers.id('messenger()').slice(0, 10)}`, addresses.L2_FEE_VAULT_MOAT_ADAPTER_ADDR],
+      [`${addresses.L2_WHITELIST_ADDR}:${isSenderAllowedCall(gasOracleSender)}`, '0x01'],
     ])
     const reply = (call: RpcCall) => {
       calls.push(call)
@@ -115,7 +118,7 @@ describe('test contracts (L2 and preinstalls)', () => {
     if (!address || typeof address === 'string') throw new Error('Missing test RPC address')
     rpcUrl = `http://127.0.0.1:${address.port}`
     fs.writeFileSync(path.join(dir, 'config-contracts.toml'), toml.stringify(addresses))
-    fs.writeFileSync(path.join(dir, 'config.toml'), toml.stringify({accounts: {OWNER_ADDR: owner}, frontend: {EXTERNAL_RPC_URI_L2: rpcUrl}}))
+    fs.writeFileSync(path.join(dir, 'config.toml'), toml.stringify({accounts: {L2_GAS_ORACLE_SENDER_ADDR: gasOracleSender, OWNER_ADDR: owner}, frontend: {EXTERNAL_RPC_URI_L2: rpcUrl}}))
   })
 
   afterEach(async () => {
@@ -127,7 +130,7 @@ describe('test contracts (L2 and preinstalls)', () => {
     for (const legacyL1 of [false, true]) {
       it(`checks only current L2 contracts (${pod ? 'pod' : 'external'}, L1 config ${legacyL1 ? 'present' : 'absent'})`, async () => {
         fs.writeFileSync(path.join(dir, 'config.toml'), toml.stringify({
-          accounts: {OWNER_ADDR: owner},
+          accounts: {L2_GAS_ORACLE_SENDER_ADDR: gasOracleSender, OWNER_ADDR: owner},
           frontend: {
             ...(!pod && {EXTERNAL_RPC_URI_L2: rpcUrl}),
             ...(legacyL1 && {EXTERNAL_RPC_URI_L1: 'http://127.0.0.1:1'}),
@@ -237,6 +240,20 @@ describe('test contracts (L2 and preinstalls)', () => {
       .and.to.include('whitelist() does not match L2_WHITELIST_ADDR')
   })
 
+  it('fails when the fee oracle signer is not whitelisted to write the gas oracle', async () => {
+    getterResults.set(`${addresses.L2_WHITELIST_ADDR}:${isSenderAllowedCall(gasOracleSender)}`, '0x00')
+    expect(await expectFailure()).to.include('[failed] L2_WHITELIST_ADDR')
+      .and.to.include(`L2_GAS_ORACLE_SENDER_ADDR (${gasOracleSender}) is not allowed by isSenderAllowed()`)
+  })
+
+  it('fails when the fee oracle signer address is missing or unreadable', async () => {
+    fs.writeFileSync(path.join(dir, 'config.toml'), toml.stringify({accounts: {OWNER_ADDR: owner}, frontend: {EXTERNAL_RPC_URI_L2: rpcUrl}}))
+    expect(await expectFailure()).to.include('Missing or invalid L2_GAS_ORACLE_SENDER_ADDR in config.toml [accounts]; scrollsdk setup fee-oracle records it')
+    fs.writeFileSync(path.join(dir, 'config.toml'), toml.stringify({accounts: {L2_GAS_ORACLE_SENDER_ADDR: gasOracleSender, OWNER_ADDR: owner}, frontend: {EXTERNAL_RPC_URI_L2: rpcUrl}}))
+    getterResults.set(`${addresses.L2_WHITELIST_ADDR}:${isSenderAllowedCall(gasOracleSender)}`, null)
+    expect(await expectFailure()).to.include('Unable to check isSenderAllowed(L2_GAS_ORACLE_SENDER_ADDR)')
+  })
+
   it('fails for incorrect or unreadable ownership instead of reporting success', async () => {
     getterResults.set(`${addresses.L2_PROXY_ADMIN_ADDR}:${ethers.id('owner()').slice(0, 10)}`, ethers.ZeroAddress)
     getterResults.set(`${addresses.L2_MOAT_PROXY_ADDR}:${ethers.id('owner()').slice(0, 10)}`, null)
@@ -296,7 +313,7 @@ describe('test contracts (L2 and preinstalls)', () => {
     endpoint.pathname = '/fake-private-path'
     endpoint.searchParams.set('key', 'fake-api-token')
     const secretRpc = endpoint.toString()
-    fs.writeFileSync(path.join(dir, 'config.toml'), toml.stringify({accounts: {OWNER_ADDR: owner}, frontend: {EXTERNAL_RPC_URI_L2: secretRpc}}))
+    fs.writeFileSync(path.join(dir, 'config.toml'), toml.stringify({accounts: {L2_GAS_ORACLE_SENDER_ADDR: gasOracleSender, OWNER_ADDR: owner}, frontend: {EXTERNAL_RPC_URI_L2: secretRpc}}))
     dockerExitCode = 1
     dockerOutput = `RPC: ${secretRpc} (chain id 221122)\nrequestUrl: ${secretRpc}\npassword: fake-rpc-password\nkey: fake-api-token`
     const output = await expectFailure()
@@ -311,7 +328,7 @@ describe('test contracts (L2 and preinstalls)', () => {
   })
 
   it('reports a missing L2 RPC without requiring an L1 RPC', async () => {
-    fs.writeFileSync(path.join(dir, 'config.toml'), toml.stringify({accounts: {OWNER_ADDR: owner}}))
+    fs.writeFileSync(path.join(dir, 'config.toml'), toml.stringify({accounts: {L2_GAS_ORACLE_SENDER_ADDR: gasOracleSender, OWNER_ADDR: owner}}))
     expect(await expectFailure()).to.include('Missing L2 RPC URL').and.not.to.include('L1_RPC_ENDPOINT')
     expect(calls).to.have.length(0)
   })

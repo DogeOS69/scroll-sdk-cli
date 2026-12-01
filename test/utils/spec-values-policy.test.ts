@@ -116,6 +116,8 @@ describe('spec values runtime policy across entry points', () => {
 
         spec.proofCoordinator = {s3AuthMode: 'ambient'}
         spec.proofArtifacts = {s3: {bucket: 'fixture-proof-artifacts', keyPrefix: 'proofs', region: 'us-east-2'}}
+        // Mainnet requires the Ethereum DA blob archive.
+        spec.ethereumDa = {...spec.ethereumDa, blobArchive: {s3: {bucket: 'fixture-da-archive', enabled: true, keyPrefix: 'blobs', region: 'us-east-2'}}}
       }
 
       const directory = path.join(root, 'deployment')
