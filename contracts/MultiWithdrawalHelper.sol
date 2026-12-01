@@ -46,6 +46,8 @@ interface IMoat {
 
   function owner() external view returns (address); // From OwnableBase inheritance
 
+  function pendingOwner() external view returns (address);
+
   // Setters
   function updateMessenger(address _newMessenger) external;
 
@@ -64,8 +66,10 @@ interface IMoat {
 
   function withdrawToL1(address _target) external payable;
 
-  // OwnableBase functions
+  // Ownership is two-step: transferOwnership only nominates; the nominee calls acceptOwnership.
   function transferOwnership(address newOwner) external;
+
+  function acceptOwnership() external;
 
   function renounceOwnership() external;
 }

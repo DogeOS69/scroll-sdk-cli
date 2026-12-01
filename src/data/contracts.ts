@@ -14,6 +14,8 @@ export type DeployedContract = {
   optional?: boolean
   owned: boolean
   requiredWhen?: string
+  /** Two-step ownership: owner() must be OWNER_ADDR and pendingOwner() unset. */
+  twoStepOwnership?: boolean
 }
 
 // scroll-contracts bdbe658: docker/scripts/deploy.sh -> DeployScroll.run("L2", ...).
@@ -33,7 +35,8 @@ export const contracts: DeployedContract[] = [
   {name: 'L2_PROXY_ADMIN_ADDR', owned: true},
   {name: 'L2_PROXY_IMPLEMENTATION_PLACEHOLDER_ADDR', owned: false},
   {name: 'L2_DOGEOS_MESSENGER_PROXY_ADDR', owned: true, initialization: {byteOffset: 0}},
-  {name: 'L2_MOAT_PROXY_ADDR', owned: true, initialization: {byteOffset: 20}},
+  // The bootstrap only nominates OWNER_ADDR on the Moat; it owns it after acceptOwnership().
+  {name: 'L2_MOAT_PROXY_ADDR', owned: true, initialization: {byteOffset: 20}, twoStepOwnership: true},
   {name: 'L2_SYSTEM_CONFIG_IMPLEMENTATION_ADDR', owned: false},
   {name: 'L2_SYSTEM_CONFIG_PROXY_ADDR', owned: true, initialization: {byteOffset: 0}},
   {name: 'L2_DOGEOS_MESSENGER_IMPLEMENTATION_ADDR', owned: false},

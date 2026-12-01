@@ -80,6 +80,7 @@ describe('test contracts (L2 and preinstalls)', () => {
     getterResults = new Map([
       [`${addresses.L1_GAS_PRICE_ORACLE_ADDR}:${ethers.id('whitelist()').slice(0, 10)}`, addresses.L2_WHITELIST_ADDR],
       [`${addresses.L2_MESSAGE_QUEUE_ADDR}:${ethers.id('messenger()').slice(0, 10)}`, addresses.L2_DOGEOS_MESSENGER_PROXY_ADDR],
+      [`${addresses.L2_MOAT_PROXY_ADDR}:${ethers.id('pendingOwner()').slice(0, 10)}`, ethers.ZeroAddress],
       [`${addresses.L2_TX_FEE_VAULT_ADDR}:${ethers.id('messenger()').slice(0, 10)}`, addresses.L2_FEE_VAULT_MOAT_ADAPTER_ADDR],
       [`${addresses.L2_WHITELIST_ADDR}:${isSenderAllowedCall(gasOracleSender)}`, '0x01'],
     ])
@@ -258,6 +259,18 @@ describe('test contracts (L2 and preinstalls)', () => {
     getterResults.set(`${addresses.L2_PROXY_ADMIN_ADDR}:${ethers.id('owner()').slice(0, 10)}`, ethers.ZeroAddress)
     getterResults.set(`${addresses.L2_MOAT_PROXY_ADDR}:${ethers.id('owner()').slice(0, 10)}`, null)
     expect(await expectFailure()).to.include('Incorrect owner').and.to.include('Unable to check ownership')
+  })
+
+  it('fails while the Moat ownership handover is not accepted or still has a pending owner', async () => {
+    const deployer = '0x00000000000000000000000000000000000000dd'
+    getterResults.set(`${addresses.L2_MOAT_PROXY_ADDR}:${ethers.id('owner()').slice(0, 10)}`, deployer)
+    getterResults.set(`${addresses.L2_MOAT_PROXY_ADDR}:${ethers.id('pendingOwner()').slice(0, 10)}`, owner)
+    expect(await expectFailure()).to.include('[failed] L2_MOAT_PROXY_ADDR')
+      .and.to.include('Ownership not accepted: OWNER_ADDR is the pending owner and must call acceptOwnership()')
+
+    getterResults.set(`${addresses.L2_MOAT_PROXY_ADDR}:${ethers.id('owner()').slice(0, 10)}`, owner)
+    getterResults.set(`${addresses.L2_MOAT_PROXY_ADDR}:${ethers.id('pendingOwner()').slice(0, 10)}`, deployer)
+    expect(await expectFailure()).to.include('[failed] L2_MOAT_PROXY_ADDR').and.to.include('Pending owner is set')
   })
 
   it('fails for missing required core addresses', async () => {

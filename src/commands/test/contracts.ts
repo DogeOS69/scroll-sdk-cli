@@ -177,9 +177,16 @@ export default class TestContracts extends Command {
 
     if (contract.owned) {
       try {
-        const instance = new ethers.Contract(contract.address!, ['function owner() view returns (address)'], provider)
+        const instance = new ethers.Contract(contract.address!, ['function owner() view returns (address)', 'function pendingOwner() view returns (address)'], provider)
         const actual: string = await instance.owner()
-        if (actual.toLowerCase() !== expectedOwner.toLowerCase()) problems.push('Incorrect owner')
+        const pending: string | undefined = contract.twoStepOwnership ? await instance.pendingOwner() : undefined
+        if (actual.toLowerCase() !== expectedOwner.toLowerCase()) {
+          problems.push(pending?.toLowerCase() === expectedOwner.toLowerCase()
+            ? 'Ownership not accepted: OWNER_ADDR is the pending owner and must call acceptOwnership()'
+            : 'Incorrect owner')
+        } else if (pending !== undefined && pending !== ethers.ZeroAddress) {
+          problems.push('Pending owner is set')
+        }
       } catch {
         problems.push('Unable to check ownership')
       }
