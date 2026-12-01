@@ -41,6 +41,26 @@ const TEST_PRIVATE_KEYS = {
  * Minimal valid DeploymentSpec fixture for testing generators.
  * Contains all required fields with sensible defaults.
  */
+const MAINNET_BLOB_ARCHIVE = {s3: {bucket: 'dogeos-mainnet-da', enabled: true, keyPrefix: 'dogeos-mainnet/blobs', region: 'us-west-2'}}
+
+function archiveErrors(network: DeploymentSpec['dogecoin']['network'], blobArchive?: NonNullable<DeploymentSpec['ethereumDa']>['blobArchive']) {
+  const spec = createMinimalSpec();
+  spec.dogecoin.network = network;
+  spec.ethereumDa!.blobArchive = blobArchive;
+  return validateDeploymentSpec(spec).errors.filter(error => error.path === 'ethereumDa.blobArchive.s3.enabled');
+}
+
+function publicBaseUrlFindings(publicBaseUrl: string) {
+  const spec = createMinimalSpec();
+  spec.ethereumDa!.blobArchive = {s3: {bucket: 'dogeos-da', enabled: true, keyPrefix: 'testnet/eth-da/blobs/v1', publicBaseUrl, region: 'us-west-2'}};
+  const result = validateDeploymentSpec(spec);
+  const path = 'ethereumDa.blobArchive.s3.publicBaseUrl';
+  return {
+    errors: result.errors.filter(error => error.path === path).map(error => error.message),
+    warnings: result.warnings.filter(warning => warning.path === path).map(warning => warning.message),
+  };
+}
+
 function createMinimalSpec(overrides?: Partial<DeploymentSpec>): DeploymentSpec {
   return {
     accounts: {
@@ -577,6 +597,55 @@ describe('deployment-spec-generator', () => {
       expect(config.ethereumDa.blobArchive.s3.publicBaseUrl).to.equal('https://dogeos-da.s3.us-east-1.amazonaws.com');
     });
 
+    it('requires the Ethereum DA S3 blob archive on Dogecoin mainnet only', () => {
+      for (const blobArchive of [undefined, {s3: {enabled: false}}, {s3: {bucket: 'dogeos-mainnet-da', region: 'us-west-2'}}]) {
+        const errors = archiveErrors('mainnet', blobArchive);
+        expect(errors, JSON.stringify(blobArchive)).to.have.length(1);
+        expect(errors[0].code).to.equal('E012_INVALID_ETHEREUM_DA_CONFIG');
+        expect(errors[0].message).to.include('Dogecoin mainnet requires ethereumDa.blobArchive.s3.enabled=true');
+      }
+
+      expect(archiveErrors('mainnet', MAINNET_BLOB_ARCHIVE)).to.have.length(0);
+      for (const network of ['testnet', 'regtest'] as const) {
+        expect(archiveErrors(network)).to.have.length(0);
+        expect(archiveErrors(network, {s3: {enabled: false}})).to.have.length(0);
+      }
+    });
+
+    it('ties an S3 publicBaseUrl to the archive bucket, region and key prefix', () => {
+      for (const ok of [
+        'https://dogeos-da.s3.us-west-2.amazonaws.com',
+        'https://dogeos-da.s3.us-west-2.amazonaws.com/',
+        'https://s3.us-west-2.amazonaws.com/dogeos-da',
+        'https://dogeos-da.s3-us-west-2.amazonaws.com/',
+        'https://da-archive.example.com/',
+        'https://da-archive.example.com/archive',
+      ]) {
+        expect(publicBaseUrlFindings(ok), ok).to.deep.equal({errors: [], warnings: []});
+      }
+
+      for (const [bad, expected] of [
+        ['https://other-bucket.s3.us-west-2.amazonaws.com', 'names S3 bucket other-bucket'],
+        ['https://dogeos-da.s3.eu-central-1.amazonaws.com', 'names S3 region eu-central-1'],
+        ['https://s3.us-west-2.amazonaws.com/other-bucket', 'names S3 bucket other-bucket'],
+        ['https://s3.us-west-2.amazonaws.com/', 'S3 endpoint without a bucket'],
+        ['https://dogeos-da.s3.us-west-2.amazonaws.com/testnet/eth-da/blobs/v1', 'must point at the bucket root'],
+        ['https://s3.us-west-2.amazonaws.com/dogeos-da/testnet', 'must point at the bucket root'],
+        ['https://da-archive.example.com/?token=x', 'must not contain a query string'],
+        ['https://da-archive.example.com/#frag', 'must not contain a fragment'],
+        ['https://user:pass@da-archive.example.com/', 'must not contain userinfo'],
+      ] as const) {
+        const {errors} = publicBaseUrlFindings(bad);
+        expect(errors, bad).to.have.length(1);
+        expect(errors[0], bad).to.include(expected);
+      }
+
+      const doubled = publicBaseUrlFindings('https://da-archive.example.com/testnet/eth-da/blobs/v1/');
+      expect(doubled.errors).to.deep.equal([]);
+      expect(doubled.warnings).to.have.length(1);
+      expect(doubled.warnings[0]).to.include('prefix would appear twice');
+    });
+
     it('fails when Ethereum DA inbox worker start block is negative', () => {
       const spec = createMinimalSpec();
       spec.ethereumDa!.inboxWorker = { startBlock: -1 };
@@ -909,6 +978,7 @@ describe('deployment-spec-generator', () => {
       const mainnetProblems = (proofTopology?: DeploymentSpec['proofTopology']) => {
         const spec = createMinimalSpec({proofCoordinator: {s3AuthMode: 'ambient'}, proofTopology});
         spec.dogecoin.network = 'mainnet';
+        spec.ethereumDa!.blobArchive = MAINNET_BLOB_ARCHIVE;
         const result = validateDeploymentSpec(spec);
         return {
           errors: result.errors.filter(entry => entry.message.includes('Dogecoin mainnet')),
@@ -948,6 +1018,7 @@ describe('deployment-spec-generator', () => {
       it(`derives the ${network} L1 chain ID consistently across configuration and values`, () => {
         const spec = createMinimalSpec();
         spec.dogecoin.network = network;
+        if (network === 'mainnet') spec.ethereumDa!.blobArchive = MAINNET_BLOB_ARCHIVE;
         spec.contracts.feeVaultDogeRecipientAddress = new bitcore.Address(Buffer.alloc(20, 1), network === 'mainnet' ? bitcore.Networks.livenet : bitcore.Networks.testnet, 'pubkeyhash').toString();
         expect(validateDeploymentSpec(spec).valid).to.be.true;
         expect(normalizeDeploymentSpec(spec).network).not.to.have.property('l1ChainId');

@@ -19,6 +19,12 @@ templates; the CLI does **not** create or change AWS resources, including an
 anonymous read bucket policy, CloudFront distribution, or other public read transport.
 Operators must configure and verify the `publicBaseUrl` transport separately.
 
+On Dogecoin mainnet the archive is required. Core keeps it optional in code,
+but the mainnet deployment enables it: `withdrawal-processor` and
+`l1-interface` read blobs back from it after beacon nodes prune them. Spec
+validation and `setup prep-charts` refuse a Dogecoin mainnet configuration
+with `enabled` unset or `false`. Testnets and devnets may leave it disabled.
+
 ## Three buckets
 
 Configure the DA archive, proof artifacts and bootstrap snapshots independently.
@@ -276,6 +282,28 @@ The URL
 the object stored at
 `s3://dogeos-eth-da-archive-testnet/testnet/eth-da/blobs/v1/0xabc...`.
 
+### Rules for `publicBaseUrl`
+
+Core's `aws_s3` blob source, used by `withdrawal-processor`, `l1-interface` and
+the Proof Coordinator's materializers, appends the normalized `keyPrefix` and
+the versioned hash to `publicBaseUrl` as path segments. The CLI builds the Reth
+`blobS3Url` the same way. `publicBaseUrl` therefore names the bucket root as it
+is served over HTTP, never the key prefix. Spec validation and `setup
+prep-charts` enforce the rules that can be checked without network access:
+
+- It is an `http` or `https` URL with no userinfo, query string or fragment.
+- When it is a direct AWS S3 REST endpoint
+  (`https://<bucket>.s3.<region>.amazonaws.com` or the path-style
+  `https://s3.<region>.amazonaws.com/<bucket>`), the bucket and region it names
+  must equal `bucket` and `region`, and it must have no path beyond the bucket.
+- For any other host the CLI cannot tie the URL to the bucket. Spec validation
+  warns when its path already ends with `keyPrefix`, because readers would then
+  request the prefix twice.
+
+Whether a custom host actually serves the submitter's objects is a runtime
+property: check it with the `curl` commands under
+[Verify the public URL](#verify-the-public-url) after the first upload.
+
 ## S3-compatible endpoints
 
 For MinIO or another S3-compatible service, configure the upload endpoint and
@@ -303,7 +331,7 @@ The resolver requests
 | `enabled` | yes | submitter, l1-interface, withdrawal-processor, Reth | Enables S3 upload and readback when `true`. |
 | `bucket` | yes when enabled | eth-da-submitter | Name of an existing bucket; create it with the infrastructure templates. |
 | `region` | yes when enabled | eth-da-submitter | Bucket region. Must match the real bucket region. |
-| `publicBaseUrl` | yes when enabled | l1-interface, withdrawal-processor, Reth | HTTP base URL used for `GET {base}/{keyPrefix}/{0x-versioned-hash}`. |
+| `publicBaseUrl` | no; derived from `bucket` and `region` when omitted | l1-interface, withdrawal-processor, Proof Coordinator, Reth | HTTP base URL used for `GET {base}/{keyPrefix}/{0x-versioned-hash}`. See [Rules for `publicBaseUrl`](#rules-for-publicbaseurl). |
 | `keyPrefix` | no | submitter and readers | Shared object-key prefix appended between the base URL/bucket and the versioned hash. |
 | `timeoutMs` | no | l1-interface, withdrawal-processor | HTTP GET timeout. `15000` is a reasonable starting point. |
 | `treatForbiddenAsMissing` | no | l1-interface, withdrawal-processor | Keep `false` unless the endpoint intentionally uses 403 for absent objects. |
