@@ -69,7 +69,7 @@ import {proofTopologyEthereumDaBlobSource} from '../../utils/proof-topology-comp
 import {reconcileDeploymentIngresses} from '../../utils/public-service-ingress.js'
 import {archiveRetiredGethValues} from '../../utils/retired-geth.js'
 import {archiveRetiredServiceFiles, stripRetiredServiceConfig} from '../../utils/retired-services.js'
-import { buildS3PublicBaseUrl, buildS3PublicPrefixUrl } from '../../utils/s3-archive.js'
+import { DOGECOIN_MAINNET_BLOB_ARCHIVE_REQUIRED, buildS3PublicBaseUrl, buildS3PublicPrefixUrl, s3ArchivePublicBaseUrlFindings } from '../../utils/s3-archive.js'
 import {reconcileScrollMonitorAlerts, reconcileScrollMonitorAttestationSigner, reconcileScrollMonitorBalances, reconcileScrollMonitorCubesigner, reconcileScrollMonitorGrafana} from '../../utils/scroll-monitor-values.js'
 import {CUBESIGNER_REQUEST_CONTRACT_SEQUENCING_CONSENT_V5, CUBESIGNER_REQUEST_CONTRACT_V3, cubesignerRequestContract, sequencerSeedKind, usesSequencingTwoOfTwo} from '../../utils/sequencing-two-of-two.js'
 import {validateServiceNetworkPolicy} from '../../utils/service-network-policy.js'
@@ -780,7 +780,7 @@ function validateOptionalNonEmptyStringConfig(errors: string[], path: string, va
   }
 }
 
-export function validateDogeConfigEthereumDaForPrep(ethereumDa: DogeConfig['ethereumDa'] | undefined): void {
+export function validateDogeConfigEthereumDaForPrep(ethereumDa: DogeConfig['ethereumDa'] | undefined, dogecoinNetwork?: unknown): void {
   const errors = ethereumDaMainnetPolicyErrors(
     ethereumDa?.chain ?? (String(ethereumDa?.chainId) === '1' ? 'mainnet' : undefined),
     ethereumDa, ethereumDa?.publish?.maxPendingBlobTxs,
@@ -867,6 +867,15 @@ export function validateDogeConfigEthereumDaForPrep(ethereumDa: DogeConfig['ethe
     if (!isConfiguredValue(s3Archive?.region)) {
       pushConfigValidationError(errors, 'ethereumDa.blobArchive.s3.region', 'must be set when S3 blob archive is enabled')
     }
+
+    errors.push(...s3ArchivePublicBaseUrlFindings({
+      bucket: optionalConfigString(s3Archive?.bucket),
+      keyPrefix: optionalConfigString(s3Archive?.keyPrefix),
+      publicBaseUrl: optionalConfigString(s3Archive?.publicBaseUrl),
+      region: optionalConfigString(s3Archive?.region),
+    }).errors)
+  } else if (isDogecoinMainnet(dogecoinNetwork)) {
+    pushConfigValidationError(errors, 'ethereumDa.blobArchive.s3.enabled', DOGECOIN_MAINNET_BLOB_ARCHIVE_REQUIRED)
   }
 
   if (errors.length > 0) {
@@ -3155,7 +3164,7 @@ export default class SetupPrepCharts extends Command {
         }
 
         try {
-          validateDogeConfigEthereumDaForPrep(this.dogeConfig.ethereumDa)
+          validateDogeConfigEthereumDaForPrep(this.dogeConfig.ethereumDa, this.dogeConfig.network)
         } catch (error: any) {
           this.error(error.message)
         }

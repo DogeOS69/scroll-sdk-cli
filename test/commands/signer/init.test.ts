@@ -31,6 +31,36 @@ describe('signer init release pins', () => {
     expect(lines).to.include('ATTESTATION_SIGNER_ALLOWED_SIGNING_POLICY_VERSION=1')
   })
 
+  it('requires the release envelope on mainnet, where the signer enforces it at startup', () => {
+    for (const pins of [{}, {allowedReleaseVersion: '0.1.0'}, {allowedGitCommit: '0123456789abcdef0123456789abcdef01234567'}]) {
+      expect(() => renderSignerReleasePins({...pins, network: 'mainnet'}), JSON.stringify(pins))
+        .to.throw('--network mainnet requires --allowed-release-version and --allowed-git-commit')
+    }
+
+    const lines = renderSignerReleasePins({allowedGitCommit: '0123456789abcdef0123456789abcdef01234567', allowedReleaseVersion: '0.1.0', network: 'mainnet'})
+    expect(lines).to.include('ATTESTATION_SIGNER_ALLOWED_RELEASE_VERSION=0.1.0')
+      .and.to.include('ATTESTATION_SIGNER_ALLOWED_SIGNING_POLICY_VERSION=1')
+    for (const network of ['testnet', 'regtest']) {
+      expect(renderSignerReleasePins({network})).to.include('# ATTESTATION_SIGNER_ALLOWED_RELEASE_VERSION=')
+    }
+  })
+
+  it('refuses to write a mainnet signer env without the release envelope', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'signer-init-mainnet-'))
+    try {
+      const out = path.join(root, 'mainnet-signer')
+      const args = ['signer', 'init', '--id', 'mainnet-signer', '--network', 'mainnet', '--out', out]
+      expect((await runCommand(args)).error?.message).to.include('--network mainnet requires --allowed-release-version')
+      expect(fs.existsSync(path.join(out, 'attestation-signer.env'))).to.equal(false)
+      const ok = await runCommand([...args, '--allowed-release-version', '0.3.0', '--allowed-git-commit', '0123456789abcdef0123456789abcdef01234567'])
+      expect(ok.error).to.equal(undefined)
+      const env = fs.readFileSync(path.join(out, 'attestation-signer.env'), 'utf8')
+      expect(env).to.include('ATTESTATION_SIGNER_POLICY_MODE=enforce').and.to.include('ATTESTATION_SIGNER_ALLOWED_GIT_COMMIT=0123456789abcdef0123456789abcdef01234567')
+    } finally {
+      fs.rmSync(root, {force: true, recursive: true})
+    }
+  })
+
   it('rejects partial or non-canonical release pins', () => {
     expect(() => renderSignerReleasePins({ allowedReleaseVersion: '0.1.0' }))
       .to.throw('must be provided together')

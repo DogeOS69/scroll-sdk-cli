@@ -71,6 +71,15 @@ field, prep leaves the existing chart policy alone. This projection does not
 grant writer permission, fund an account or execute a fee update. Other sampling
 and update-policy settings remain template-owned.
 
+Live writes call `setL1BaseFeeAndBlobBaseFee` on the L2 gas price oracle, which
+accepts only senders that its whitelist contract (`whitelist()`, normally
+`L2_WHITELIST_ADDR`) reports through `isSenderAllowed`. The contracts deployment
+whitelists `L2_GAS_ORACLE_SENDER_ADDR`. The fee oracle does not check this at
+startup: without the permission each live update is mined, reverts and is
+recorded as `failed` (`execution_reverted`). Before relying on live writes, run
+`scrollsdk test contracts`; it fails the `L2_WHITELIST_ADDR` row when the
+configured `L2_GAS_ORACLE_SENDER_ADDR` is not allowed. The check is read-only.
+
 ## Dogecoin network selection
 
 The operator selects only `dogecoin.network: mainnet`, `testnet` or `regtest`.

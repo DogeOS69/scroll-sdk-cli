@@ -343,7 +343,7 @@ _See code: [src/commands/bridge/rotation/register.ts](https://github.com/dogeos6
 
 ## `scrollsdk bridge rotation send EXPORT`
 
-Submit the rotation export to the WP once (POST /propose), or report the intent already stored under its idempotency key; --preview only builds (POST /build) and stores nothing
+Submit the rotation export to the WP once (POST /propose), or report the intent already stored under its idempotency key; --preview only builds (POST /build) and stores nothing. A stored intent exits 0 when completed, 2 when pending or bound, and 1 when failed or superseded, and the report of a finished (completed, failed or superseded) intent shows pinMismatch when the export pins another cutoff than the one the intent bound, even on exit 0; for a pending or bound intent that mismatch is a refusal. Any refusal, such as a pinned export before the intent binds, also exits 1 with an error. A usage error, such as an unknown flag, exits 2 as in every oclif command, so read the printed intent before treating 2 as in progress
 
 ```
 USAGE
@@ -365,7 +365,12 @@ FLAGS
 
 DESCRIPTION
   Submit the rotation export to the WP once (POST /propose), or report the intent already stored under its idempotency
-  key; --preview only builds (POST /build) and stores nothing
+  key; --preview only builds (POST /build) and stores nothing. A stored intent exits 0 when completed, 2 when pending or
+  bound, and 1 when failed or superseded, and the report of a finished (completed, failed or superseded) intent shows
+  pinMismatch when the export pins another cutoff than the one the intent bound, even on exit 0; for a pending or bound
+  intent that mismatch is a refusal. Any refusal, such as a pinned export before the intent binds, also exits 1 with an
+  error. A usage error, such as an unknown flag, exits 2 as in every oclif command, so read the printed intent before
+  treating 2 as in progress
 
 EXAMPLES
   $ scrollsdk bridge rotation send ./rotation-export.json --dir ./deployment --liveness-outpoint <txid>:<vout> --preview
@@ -1909,10 +1914,12 @@ USAGE
     <value>] [--json] [--kms-key-id <value>] [--kms-region <value>] [--network mainnet|regtest|testnet] [--out <value>]
 
 FLAGS
-  --allowed-git-commit=<value>              Production release-policy pin: full 40-character git commit embedded in the
-                                            approved signer image; must be paired with --allowed-release-version
-  --allowed-release-version=<value>         Production release-policy pin: Cargo release version embedded in the
-                                            approved signer image; must be paired with --allowed-git-commit
+  --allowed-git-commit=<value>              Production release-policy pin, required on mainnet: full 40-character git
+                                            commit embedded in the approved signer image; must be paired with
+                                            --allowed-release-version
+  --allowed-release-version=<value>         Production release-policy pin, required on mainnet: Cargo release version
+                                            embedded in the approved signer image; must be paired with
+                                            --allowed-git-commit
   --allowed-signing-policy-version=<value>  [default: 1] Signer binary policy version approved by the operator (written
                                             to attestation-signer.env)
   --aws-profile=<value>                     AWS CLI profile for KMS calls (aws-kms backend)
@@ -1998,7 +2005,7 @@ _See code: [src/commands/signer/network-check.ts](https://github.com/dogeos69/sc
 
 ## `scrollsdk signer preflight`
 
-Probe your running attestation-signer from your own infrastructure and verify its runtime identity against your descriptor. Signers dial out to the TSO, so the probe targets the signer's local HTTP port. Add --require-production-ready after selecting enforcement=enforce to require dogeos-core attestation_evidence_v2 and all four production capabilities.
+Probe your running attestation-signer from your own infrastructure and verify its runtime identity against your descriptor. Signers dial out to the TSO, so the probe targets the signer's local HTTP port. Add --require-production-ready after selecting enforcement=enforce to require dogeos-core attestation_evidence_v2 with advance_l1 and advance_l2 serving; rotate_key and rotate_sequencer_signer must serve or report not_configured (empty allowlist).
 
 ```
 USAGE
@@ -2016,14 +2023,15 @@ FLAGS
   --network=<option>             Expected Dogecoin network (defaults to descriptor network with --dir, else to the
                                  network reported by /health)
                                  <options: mainnet|regtest|testnet>
-  --require-production-ready     Also require /ready and /policy to prove all four attestation_evidence_v2 production
-                                 capabilities are serving
+  --require-production-ready     Also require /ready and /policy to prove attestation_evidence_v2 production readiness:
+                                 advance_l1 and advance_l2 serving, each rotation serving or not_configured
 
 DESCRIPTION
   Probe your running attestation-signer from your own infrastructure and verify its runtime identity against your
   descriptor. Signers dial out to the TSO, so the probe targets the signer's local HTTP port. Add
-  --require-production-ready after selecting enforcement=enforce to require dogeos-core attestation_evidence_v2 and all
-  four production capabilities.
+  --require-production-ready after selecting enforcement=enforce to require dogeos-core attestation_evidence_v2 with
+  advance_l1 and advance_l2 serving; rotate_key and rotate_sequencer_signer must serve or report not_configured (empty
+  allowlist).
 
 EXAMPLES
   $ scrollsdk signer preflight --dir signer-partner-a-signer-0
@@ -2037,7 +2045,7 @@ _See code: [src/commands/signer/preflight.ts](https://github.com/dogeos69/scroll
 
 ## `scrollsdk test contracts`
 
-Test L2 contracts and preinstalls by checking deployment, initialization and ownership
+Test L2 contracts and preinstalls by checking deployment, initialization, ownership and the fee oracle signer whitelist
 
 ```
 USAGE
@@ -2051,7 +2059,7 @@ FLAGS
                                    runtime codehash check (requires Docker)
 
 DESCRIPTION
-  Test L2 contracts and preinstalls by checking deployment, initialization and ownership
+  Test L2 contracts and preinstalls by checking deployment, initialization, ownership and the fee oracle signer whitelist
 ```
 
 _See code: [src/commands/test/contracts.ts](https://github.com/dogeos69/scroll-sdk-cli/blob/v0.1.3/src/commands/test/contracts.ts)_

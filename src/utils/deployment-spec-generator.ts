@@ -38,7 +38,7 @@ import {
   L1_INTERFACE_RPC_WEBSOCKET_ENDPOINT,
   L2_RPC_ENDPOINT,
 } from '../config/constants.js'
-import {GENESIS_PREDEPLOYS, L2_BASE_FEE_OVERHEAD_WEI, L2_GENESIS_GAS_LIMIT, PROTOCOL_VERSION} from '../constants/deployment.js'
+import {GENESIS_PREDEPLOYS, KEY_ROTATION_MIN_GRACE_BLOCKS, L2_BASE_FEE_OVERHEAD_WEI, L2_GENESIS_GAS_LIMIT, PROTOCOL_VERSION} from '../constants/deployment.js'
 import {assertSeparateDaProofBuckets} from './artifact-bucket-validation.js'
 import {GENESIS_SEQUENCER_AMOUNT_SATS, coreHelperNetwork} from './bridge-constants.js'
 import {assertDeploymentSpecFields, validateDeploymentSpecFields} from './deployment-spec-fields.js'
@@ -46,7 +46,7 @@ import {validateDstackControllerConfig} from './dstack-controller-values.js'
 import {ETHEREUM_DA_RUNTIME_FIELDS, ethereumDaMainnetPolicyErrors, resolveEthereumDaSubmitterPolicy} from './ethereum-da-runtime.js'
 import {feeVaultRecipientHash} from './fee-vault-recipient.js'
 import {stripRetiredServiceConfig} from './retired-services.js'
-import {buildS3PublicBaseUrl} from './s3-archive.js'
+import {DOGECOIN_MAINNET_BLOB_ARCHIVE_REQUIRED, buildS3PublicBaseUrl, s3ArchivePublicBaseUrlFindings} from './s3-archive.js'
 import { normalizeCompressedSecp256k1PublicKey } from './secp256k1-public-key.js'
 import { MANAGED_SIGNER_ROLES, buildLocalSignerConfig } from './signer-roles.js'
 import {resolveSpecAttestationSigners} from './spec-attestation-signers.js'
@@ -958,6 +958,21 @@ export function validateDeploymentSpec(rawSpec: DeploymentSpec): ValidationResul
 
     validateOptionalHttpUrl('ethereumDa.blobArchive.s3.publicBaseUrl', ethereumDaS3Archive.publicBaseUrl)
     validateOptionalHttpUrl('ethereumDa.blobArchive.s3.endpointUrl', ethereumDaS3Archive.endpointUrl)
+    if (ethereumDaS3Archive.endpointUrl && !ethereumDaS3Archive.publicBaseUrl?.trim()) {
+      // The derived default is the AWS S3 URL for bucket and region, which an
+      // S3-compatible endpoint does not serve.
+      pushInvalidEthereumDaConfigError('ethereumDa.blobArchive.s3.publicBaseUrl',
+        'ethereumDa.blobArchive.s3.publicBaseUrl is required when endpointUrl is set; the derived default is the AWS S3 URL for bucket and region')
+    }
+
+    const publicBaseUrlFindings = s3ArchivePublicBaseUrlFindings(ethereumDaS3Archive)
+    for (const message of publicBaseUrlFindings.errors) pushInvalidEthereumDaConfigError('ethereumDa.blobArchive.s3.publicBaseUrl', message)
+    for (const message of publicBaseUrlFindings.warnings) warnings.push({message, path: 'ethereumDa.blobArchive.s3.publicBaseUrl'})
+  } else if (isDogecoinMainnet(spec.dogecoin?.network)) {
+    // Core: the archive is optional in code, but on mainnet the Withdrawal
+    // Processor and l1_interface read blobs back from it once beacon nodes
+    // prune them, so a mainnet deployment without it cannot replay old batches.
+    pushInvalidEthereumDaConfigError('ethereumDa.blobArchive.s3.enabled', DOGECOIN_MAINNET_BLOB_ARCHIVE_REQUIRED)
   }
 
   if (ethereumDaS3Archive) {
@@ -1856,7 +1871,7 @@ export function generateProtocolSeedToml(rawSpec: DeploymentSpec): string {
   const protocolConfig: toml.JsonMap = {}
   protocolConfig.l2_chain_id = spec.network.l2ChainId
   protocolConfig.eth_chain_id = ethChainId
-  protocolConfig.key_rotation_min_grace_wf_txs = 300
+  protocolConfig.key_rotation_min_grace_blocks = KEY_ROTATION_MIN_GRACE_BLOCKS
   protocolConfig.min_deposit_sats = 100_000_000
   protocolConfig.deposit_queue_transform = depositQueueTransform
 

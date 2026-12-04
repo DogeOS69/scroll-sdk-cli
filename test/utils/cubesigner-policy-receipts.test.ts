@@ -85,6 +85,9 @@ describe('CubeSigner policy receipt import', () => {
     const selection = {...input.selection, mode: 'transport_only' as const}
     expect(resolveCubesignerPolicy({...input, selection}).warnings.join(' ')).to.include('does not bypass')
     expect(() => resolveCubesignerPolicy({...input, network: 'mainnet', selection})).to.throw('forbidden on mainnet')
+    // Core reads the legacy `dogecoin` alias as mainnet and refuses transport_only for it too.
+    expect(() => resolveCubesignerPolicy({...input, network: 'dogecoin', selection})).to.throw('forbidden on mainnet')
+    for (const network of ['testnet', 'regtest']) expect(resolveCubesignerPolicy({...input, network, selection}).mode).to.equal('transport_only')
   })
 
   it('rejects a previous Bridge even when old receipts are internally consistent', () => {
