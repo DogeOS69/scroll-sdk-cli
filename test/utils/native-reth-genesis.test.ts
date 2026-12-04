@@ -20,6 +20,10 @@ describe('L2 genesis hardfork schedule', () => {
     const result = inspectGenesisForkSchedule(without(FRESH, 'tsukiV2Time'))
     expect(result.errors).to.have.length(1)
     expect(result.errors[0]).to.include('tsukiV2Time is missing')
+    // A running chain must schedule TsukiV2 in the future, never retroactively at 0.
+    expect(result.errors[0]).to.include('future activation timestamp').and.to.include('never 0')
+    const noTsuki = inspectGenesisForkSchedule(without(without(FRESH, 'tsukiV2Time'), 'tsukiTime'))
+    expect(noTsuki.errors[0]).to.include('add tsukiTime and tsukiV2Time')
   })
 
   it('warns, but does not refuse, a scheduled TsukiV2 activation', () => {

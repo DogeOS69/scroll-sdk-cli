@@ -911,6 +911,8 @@ describe('setup prep-charts eth-da-submitter updates', () => {
     values.configMaps.env.data.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__ENDPOINT_BLOCK_HASH = `0x${'4'.repeat(64)}`
     expect(ethDaCutoverEnvProblems(values)).to.deep.equal([])
     expect(ethDaCutoverEnvProblems({configMaps: {env: {data: {DOGEOS_ETH_DA_SUBMITTER_BATCH__MAX_L2_GAS_PER_CHUNK: '1'}}}})).to.deep.equal([])
+    // Cutover keys in the container env list count too.
+    expect(ethDaCutoverEnvProblems({env: [{name: 'DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__LAST_BATCH_INDEX', value: '4379'}]})).to.have.length(1)
   })
 
   it('refuses the retired cutover stateRoot and names its replacement', () => {

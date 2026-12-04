@@ -11,8 +11,9 @@ For the general command sequence, see [CLI setup order](setup-order.md).
 
 The generated configuration targets Core `v0.3.0-beta.10` (`CORE_DOCKER_DEFAULT_TAG`).
 Older Core images reject it: beta.8 and beta.9 refuse the withdrawal-processor
-`[transitions]` section, and beta.8 also refuses the eth-da cutover
-`endpoint_block_hash` and a genesis with `tsukiV2Time`. Move every Core service
+`[transitions]` section, and beta.8 also fails on a cutover that sets
+`endpoint_block_hash` (it still requires `state_root`) and refuses a genesis
+with `tsukiV2Time`. Move every Core service
 image to beta.10 together with this CLI; do not pin an individual service to an
 older Core tag.
 

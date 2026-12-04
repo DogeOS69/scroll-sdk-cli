@@ -44,8 +44,12 @@ export const ETH_DA_SUBMITTER_RETIRED_ENV = [
  * `STATE_ROOT` now removed, would otherwise start a submitter that fails on a missing field.
  */
 export function ethDaCutoverEnvProblems(productionYaml: any): string[] {
-  const data = productionYaml?.configMaps?.env?.data
-  if (!data || typeof data !== 'object') return []
+  // The ConfigMap env, overridden by the container env list, which Kubernetes applies last.
+  const data: Record<string, unknown> = {...productionYaml?.configMaps?.env?.data}
+  if (Array.isArray(productionYaml?.env)) {
+    for (const entry of productionYaml.env) if (entry && typeof entry.name === 'string' && entry.value !== undefined) data[entry.name] = entry.value
+  }
+
   const prefix = 'DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__'
   const endpoint = `${prefix}ENDPOINT_BLOCK_HASH`
   const set = (key: string) => data[key] !== undefined && data[key] !== null && String(data[key]).trim() !== ''
