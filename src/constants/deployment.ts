@@ -1,5 +1,11 @@
 /** Fresh-deployment defaults shared by spec configuration and values generation. */
-export const CORE_DOCKER_DEFAULT_TAG = 'v0.3.0-beta.8'
+export const CORE_DOCKER_DEFAULT_TAG = 'v0.3.0-beta.10'
+/**
+ * Rollup-node (Reth) image that Core `v0.3.0-beta.10` pins in its e2e harness: TsukiV2 and
+ * codec v12. Core qualifies it as a harness process/mock image only; real proving needs a
+ * separately qualified image, selected with images.services.l2Sequencer/l2Rpc/l2Bootnode.
+ */
+export const ROLLUP_NODE_DEFAULT_TAG = 'tsuki-v0.14.3@sha256:83fc65bf2457732522e18395b25dcf3b53e5d80b6963af3a6ded9b1f41c1a961'
 export const L2_GENESIS_GAS_LIMIT = 30_000_000
 export const L2_BLOCK_TIME_MS = 2000
 export const L2_PAYLOAD_BUILDING_DURATION_MS = 1400

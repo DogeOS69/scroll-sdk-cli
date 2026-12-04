@@ -43,7 +43,7 @@ import {assertSeparateDaProofBuckets} from './artifact-bucket-validation.js'
 import {GENESIS_SEQUENCER_AMOUNT_SATS, coreHelperNetwork} from './bridge-constants.js'
 import {assertDeploymentSpecFields, validateDeploymentSpecFields} from './deployment-spec-fields.js'
 import {validateDstackControllerConfig} from './dstack-controller-values.js'
-import {ETHEREUM_DA_RUNTIME_FIELDS, ethereumDaMainnetPolicyErrors, resolveEthereumDaSubmitterPolicy} from './ethereum-da-runtime.js'
+import {ETHEREUM_DA_RUNTIME_FIELDS, RETIRED_CUTOVER_STATE_ROOT_MESSAGE, ethereumDaMainnetPolicyErrors, resolveEthereumDaSubmitterPolicy} from './ethereum-da-runtime.js'
 import {feeVaultRecipientHash} from './fee-vault-recipient.js'
 import {stripRetiredServiceConfig} from './retired-services.js'
 import {DOGECOIN_MAINNET_BLOB_ARCHIVE_REQUIRED, buildS3PublicBaseUrl, s3ArchivePublicBaseUrlFindings} from './s3-archive.js'
@@ -1038,7 +1038,11 @@ export function validateDeploymentSpec(rawSpec: DeploymentSpec): ValidationResul
       validateRequiredNonNegativeSafeInteger('ethereumDa.batch.cutover.nextWithdrawIndex', cutover.nextWithdrawIndex)
       validateRequiredBytes32Hex('ethereumDa.batch.cutover.lastBatchHash', cutover.lastBatchHash)
       validateRequiredBytes32Hex('ethereumDa.batch.cutover.relayedDepositQueueHash', cutover.relayedDepositQueueHash)
-      validateRequiredBytes32Hex('ethereumDa.batch.cutover.stateRoot', cutover.stateRoot)
+      validateRequiredBytes32Hex('ethereumDa.batch.cutover.endpointBlockHash', cutover.endpointBlockHash)
+      if (cutover.stateRoot !== undefined) {
+        pushInvalidEthereumDaConfigError('ethereumDa.batch.cutover.stateRoot', `ethereumDa.batch.cutover.stateRoot ${RETIRED_CUTOVER_STATE_ROOT_MESSAGE}`)
+      }
+
       validateRequiredBytes32Hex('ethereumDa.batch.cutover.withdrawRoot', cutover.withdrawRoot)
     }
   }

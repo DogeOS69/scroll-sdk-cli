@@ -142,12 +142,15 @@ export interface DogeConfig {
     batch?: {
       compression?: 'auto' | 'none'
       cutover?: {
+        /** Block hash (not state root) of the last L2 block in batch `lastBatchIndex`. */
+        endpointBlockHash: string
         lastBatchHash: string
         lastBatchIndex: number | string
         nextRelayedDepositIndex: number | string
         nextWithdrawIndex: number | string
         relayedDepositQueueHash: string
-        stateRoot: string
+        /** @deprecated Replaced by endpointBlockHash (Core beta.9); retained only to diagnose stale config. */
+        stateRoot?: string
         withdrawRoot: string
       }
       genesisBatchHash?: string

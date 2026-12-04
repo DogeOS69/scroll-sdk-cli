@@ -8,6 +8,16 @@ export function assertGenesisSequencerAmount(value: unknown): void {
   }
 }
 
+// dogeos_l1_rules::deposit::DUST_AMOUNT_SATS. Core refuses to build a protocol
+// context whose protocol_config.min_deposit_sats is below it (Core #1585).
+export const DUST_AMOUNT_SATS = 1_000_000
+
+export function assertMinDepositSats(value: unknown): void {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < DUST_AMOUNT_SATS) {
+    throw new Error(`protocol_config.min_deposit_sats must be an integer >= ${DUST_AMOUNT_SATS} sat (DUST_AMOUNT_SATS, 0.01 DOGE), got ${String(value)}; core refuses to build a protocol context below the dust floor. Raise it in protocol_seed.toml (the CLI default is 100000000). No protocol context was generated.`)
+  }
+}
+
 // Core bridge_script_utils::{MIN,MAX}_RECOVERY_DELAY_BLOCKS.
 export const MIN_RECOVERY_DELAY_BLOCKS = 259_200
 export const MAX_RECOVERY_DELAY_BLOCKS = 525_600

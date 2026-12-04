@@ -6,6 +6,8 @@ import path from 'node:path'
 
 import {inspectDeployment} from '../../src/utils/deployment-preflight.js'
 
+const FORKS = {euclidV2Time: 0, feynmanTime: 0, galileoTime: 0, galileoV2Time: 0, tsukiTime: 0, tsukiV2Time: 0}
+
 describe('current deployment preflight', () => {
   let root: string
   const wp = () => path.join(root, 'withdrawal-processor/WithdrawalProcessor.toml')
@@ -18,7 +20,7 @@ describe('current deployment preflight', () => {
     fs.writeFileSync(wp(), 'fee_rate_sat_per_kvb=1000000\n[custom]\npreserve="yes"\n')
     fs.writeFileSync(path.join(root, 'config.toml'), '[accounts]\nOWNER_ADDR="0x1111111111111111111111111111111111111111"\n')
     fs.writeFileSync(path.join(root, '.data/setup_defaults.toml'), 'sequencer_target_amount=42069000\n')
-    fs.writeFileSync(path.join(root, '.data/genesis.json'), JSON.stringify({gasLimit: '0x989680'}))
+    fs.writeFileSync(path.join(root, '.data/genesis.json'), JSON.stringify({config: FORKS, gasLimit: '0x989680'}))
     fs.writeFileSync(path.join(root, 'values/eth-da-submitter-production.yaml'), yaml.dump({configMaps: {env: {data: {DOGEOS_ETH_DA_SUBMITTER_BATCH__MAX_L2_GAS_PER_CHUNK: '15000000'}}}}))
   })
   afterEach(() => fs.rmSync(root, {force: true, recursive: true}))
@@ -68,6 +70,35 @@ describe('current deployment preflight', () => {
     expect(report.blockers.join(' ')).to.include('strictly greater')
     expect(report.blockers.join(' ')).to.include('dstack')
     expect(report.dstack).to.deep.equal({configured: false, valuesPresent: false})
+  })
+
+  it('refuses a genesis without TsukiV2 or with the retired fee-parameter fork, and warns about a later TsukiV2', () => {
+    const genesis = (config: Record<string, unknown>) => fs.writeFileSync(path.join(root, '.data/genesis.json'), JSON.stringify({config, gasLimit: '0x989680'}))
+    genesis(Object.fromEntries(Object.entries(FORKS).filter(([name]) => name !== 'tsukiV2Time')))
+    expect(inspectDeployment(options()).blockers.join(' ')).to.include('tsukiV2Time is missing')
+    genesis({...FORKS, tsukiFeeParamsTime: 0})
+    expect(inspectDeployment(options()).blockers.join(' ')).to.include('tsukiFeeParamsTime is retired')
+    genesis({...FORKS, tsukiV2Time: 1_790_031_000})
+    const report = inspectDeployment(options())
+    expect(report.blockers).to.deep.equal([])
+    expect(report.warnings.join(' ')).to.include('tsukiV2Time is 1790031000, not 0')
+  })
+
+  it('refuses a live fee oracle without both spike caps', () => {
+    const feeOracle = (data: Record<string, string>) => fs.writeFileSync(path.join(root, 'values/fee-oracle-production.yaml'), yaml.dump({configMaps: {env: {data}}}))
+    const mode = 'DOGEOS_FEE_ORACLE_ETHEREUM_DA__CONTRACT_WRITE_MODE'
+    const base = 'DOGEOS_FEE_ORACLE_ETHEREUM_DA__UPDATE_POLICY__BASE_FEE_SPIKE_CAP_DOGEWEI_DEC'
+    const blob = 'DOGEOS_FEE_ORACLE_ETHEREUM_DA__UPDATE_POLICY__BLOB_FEE_SPIKE_CAP_DOGEWEI_DEC'
+    feeOracle({[blob]: '6000000000000', [mode]: 'live'})
+    const {blockers} = inspectDeployment(options())
+    expect(blockers).to.have.length(1)
+    expect(blockers[0]).to.include(base).and.to.include('is not set')
+    feeOracle({[base]: '100000000000000', [blob]: '0', [mode]: 'live'})
+    expect(inspectDeployment(options()).blockers.join(' ')).to.include(`${blob} is 0`)
+    feeOracle({[base]: '100000000000000', [blob]: '6000000000000', [mode]: 'live'})
+    expect(inspectDeployment(options()).blockers).to.deep.equal([])
+    feeOracle({[mode]: 'dry_run'})
+    expect(inspectDeployment(options()).blockers).to.deep.equal([])
   })
 
   const mismatch = () => inspectDeployment(options()).warnings.filter(warning => warning.includes('withdrawalBoundAlerts'))

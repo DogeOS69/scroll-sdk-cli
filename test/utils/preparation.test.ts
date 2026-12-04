@@ -393,6 +393,7 @@ describe('resumable preparation plan', () => {
     fs.writeFileSync(path.join(deployment, 'config.toml'), generateConfigToml(spec))
     let attempts = 0
     let deployer = ''
+    let forks: Record<string, number> = {euclidV2Time: 0, feynmanTime: 0, galileoTime: 0, galileoV2Time: 0, tsukiTime: 0, tsukiV2Time: 0}
     const generator = async (directory: string, step: string, args: string[]) => {
       attempts++
       expect(step).to.equal('genesis-local')
@@ -407,7 +408,7 @@ describe('resumable preparation plan', () => {
       if (attempts === 1) {deployer = input.accounts.DEPLOYER_ADDR; throw new Error('Disposable generator interruption')}
       expect(input.accounts.DEPLOYER_ADDR).to.equal(deployer)
       fs.mkdirSync(path.join(directory, 'values'), {recursive: true})
-      fs.writeFileSync(path.join(directory, 'values/genesis.yaml'), yaml.dump({scrollConfig: JSON.stringify({alloc: {}, config: {chainId: spec.network.l2ChainId, scroll: {l1DataFeeBufferCheck: false}}})}))
+      fs.writeFileSync(path.join(directory, 'values/genesis.yaml'), yaml.dump({scrollConfig: JSON.stringify({alloc: {}, config: {chainId: spec.network.l2ChainId, ...forks, scroll: {l1DataFeeBufferCheck: false}}})}))
       fs.writeFileSync(path.join(directory, 'config-contracts.toml'), '[contracts]\n')
       fs.writeFileSync(path.join(directory, 'frontend-config.yaml'), 'generator-only: true\n')
     }
@@ -433,6 +434,12 @@ describe('resumable preparation plan', () => {
     fs.writeFileSync(path.join(deployment, 'config.toml'), toml.stringify(saved))
     await rejected(() => prepareLocalGenesis(deployment, spec, generator), 'does not match its address')
     expect(attempts).to.equal(3)
+    saved.accounts.DEPLOYER_ADDR = imported.address
+    fs.writeFileSync(path.join(deployment, 'config.toml'), toml.stringify(saved))
+    const accepted = fs.readFileSync(path.join(deployment, 'genesis.json'), 'utf8')
+    forks = {euclidV2Time: 0, feynmanTime: 0, galileoTime: 0, galileoV2Time: 0, tsukiTime: 0}
+    await rejected(() => prepareLocalGenesis(deployment, spec, generator), 'tsukiV2Time is missing')
+    expect(fs.readFileSync(path.join(deployment, 'genesis.json'), 'utf8')).to.equal(accepted)
   })
 
   it('warns about edited genesis artifacts and continues the next stage without regeneration', async () => {

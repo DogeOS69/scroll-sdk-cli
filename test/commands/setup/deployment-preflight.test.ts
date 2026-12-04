@@ -19,7 +19,7 @@ describe('deployment preflight CLI', () => {
     fs.writeFileSync(path.join(root, 'withdrawal-processor/WithdrawalProcessor.toml'), 'fee_rate_sat_per_kvb=1000000\n')
     fs.writeFileSync(path.join(root, 'config.toml'), '[accounts]\nOWNER_ADDR="0x1111111111111111111111111111111111111111"\n')
     fs.writeFileSync(path.join(root, '.data/setup_defaults.toml'), 'sequencer_target_amount=42069000\n')
-    fs.writeFileSync(path.join(root, '.data/genesis.json'), '{"gasLimit":"0x989680"}')
+    fs.writeFileSync(path.join(root, '.data/genesis.json'), JSON.stringify({config: {euclidV2Time: 0, feynmanTime: 0, galileoTime: 0, galileoV2Time: 0, tsukiTime: 0, tsukiV2Time: 0}, gasLimit: '0x989680'}))
     fs.writeFileSync(path.join(root, 'values/eth-da-submitter-production.yaml'), 'configMaps: {}\n')
   })
   afterEach(() => fs.rmSync(root, {force: true, recursive: true}))

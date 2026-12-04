@@ -110,7 +110,7 @@ export const deploymentSpecFields: Record<string, {keys?: readonly string[]; kin
   "$.dstackController.tolerations[]": {"keys":["effect","key","operator","tolerationSeconds","value"],"kind":"object"},
   "$.ethereumDa": {"keys":["batch","beaconRpcUrl","blobArchive","chain","chainId","confirmationDepth","confirmerPollIntervalMs","fetchLimit","finalizationDepth","inboxWorker","l1RpcUrl","l2Confirmations","l2RpcUrl","l2StartBlockNumber","lifecycleDbPath","maxBlobBaseFeeWei","maxFeePerGasWei","minPriorityFeeWei","publish","submitterDbPath"],"kind":"object"},
   "$.ethereumDa.batch": {"keys":["compression","cutover","genesisBatchHash","genesisNextRelayedDepositIndex","genesisNextWithdrawIndex","genesisRelayedDepositQueueHash","genesisStateRoot","genesisWithdrawRoot","initialBatchSidecarJson","maxBlocksPerChunk","maxChunksPerBatch","maxL2GasPerChunk","maxUncompressedBatchBytesSize","minCodecVersion"],"kind":"object"},
-  "$.ethereumDa.batch.cutover": {"keys":["lastBatchHash","lastBatchIndex","nextRelayedDepositIndex","nextWithdrawIndex","relayedDepositQueueHash","stateRoot","withdrawRoot"],"kind":"object"},
+  "$.ethereumDa.batch.cutover": {"keys":["endpointBlockHash","lastBatchHash","lastBatchIndex","nextRelayedDepositIndex","nextWithdrawIndex","relayedDepositQueueHash","stateRoot","withdrawRoot"],"kind":"object"},
   "$.ethereumDa.blobArchive": {"keys":["s3"],"kind":"object"},
   "$.ethereumDa.blobArchive.s3": {"keys":["bucket","enabled","endpointUrl","forcePathStyle","initialBackoffMs","keyPrefix","maxBackoffMs","maxRetries","pollIntervalMs","publicBaseUrl","region","timeoutMs","treatForbiddenAsMissing","uploadingTimeoutMs"],"kind":"object"},
   "$.ethereumDa.inboxWorker": {"keys":["startBlock"],"kind":"object"},

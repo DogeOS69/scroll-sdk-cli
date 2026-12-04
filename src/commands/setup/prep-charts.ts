@@ -37,9 +37,10 @@ import {DSTACK_CONTROLLER_VALUES_FILE, DSTACK_MONITORING_VALUES_FILE, generateDs
 import {dstackServerConfigChecksum, readDstackCredentials} from '../../utils/dstack-credentials.js'
 import {readDstackControllerConfig} from '../../utils/dstack-database.js'
 import {verifyDstackAcmCertificate} from '../../utils/dstack-internal-tls.js'
-import {type EthereumDaRuntimeConfig, ethereumDaMainnetPolicyErrors, ethereumDaRuntimeEnv, resolveEthereumDaSubmitterPolicy} from '../../utils/ethereum-da-runtime.js'
+import {type EthereumDaRuntimeConfig, RETIRED_CUTOVER_STATE_ROOT_MESSAGE, ethereumDaMainnetPolicyErrors, ethereumDaRuntimeEnv, resolveEthereumDaSubmitterPolicy} from '../../utils/ethereum-da-runtime.js'
 import {ETHEREUM_RPC_KEYS, proofCoordinatorRpcKeys, readEthereumRpcSecretStore, reconcileEthereumRpcSecrets} from '../../utils/ethereum-rpc-secrets.js'
 import {projectExistingAlbDirectory, projectSharedAlbValues, readExistingAlbSpec, suppressExistingAlbIngress, validateExistingAlb} from '../../utils/existing-alb.js'
+import {feeOracleLiveCapProblems} from '../../utils/fee-oracle-live-policy.js'
 import {frontendDepositEnv, readFrontendDepositIdentity, reconcileFrontendConfig, reconcileFrontendProduction} from '../../utils/frontend-deposit-config.js'
 import { GenerationTransaction } from '../../utils/generation-transaction.js'
 import {ensureGenesisSequencerTransaction} from '../../utils/genesis-sequencer-transaction.js'
@@ -652,12 +653,12 @@ export function buildEthDaSubmitterPrepEnv(input: {
     const {cutover} = batch
 
     if (cutover) {
+      env.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__ENDPOINT_BLOCK_HASH = optionalConfigString(cutover.endpointBlockHash)
       env.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__LAST_BATCH_HASH = optionalConfigString(cutover.lastBatchHash)
       env.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__LAST_BATCH_INDEX = optionalConfigString(cutover.lastBatchIndex)
       env.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__NEXT_RELAYED_DEPOSIT_INDEX = optionalConfigString(cutover.nextRelayedDepositIndex)
       env.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__NEXT_WITHDRAW_INDEX = optionalConfigString(cutover.nextWithdrawIndex)
       env.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__RELAYED_DEPOSIT_QUEUE_HASH = optionalConfigString(cutover.relayedDepositQueueHash)
-      env.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__STATE_ROOT = optionalConfigString(cutover.stateRoot)
       env.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__WITHDRAW_ROOT = optionalConfigString(cutover.withdrawRoot)
     }
   }
@@ -840,7 +841,11 @@ export function validateDogeConfigEthereumDaForPrep(ethereumDa: DogeConfig['ethe
       validateRequiredIntegerConfig(errors, 'ethereumDa.batch.cutover.nextWithdrawIndex', cutover.nextWithdrawIndex, 0, 'a non-negative integer')
       validateRequiredBytes32Config(errors, 'ethereumDa.batch.cutover.lastBatchHash', cutover.lastBatchHash)
       validateRequiredBytes32Config(errors, 'ethereumDa.batch.cutover.relayedDepositQueueHash', cutover.relayedDepositQueueHash)
-      validateRequiredBytes32Config(errors, 'ethereumDa.batch.cutover.stateRoot', cutover.stateRoot)
+      validateRequiredBytes32Config(errors, 'ethereumDa.batch.cutover.endpointBlockHash', cutover.endpointBlockHash)
+      if (cutover.stateRoot !== undefined) {
+        pushConfigValidationError(errors, 'ethereumDa.batch.cutover.stateRoot', RETIRED_CUTOVER_STATE_ROOT_MESSAGE)
+      }
+
       validateRequiredBytes32Config(errors, 'ethereumDa.batch.cutover.withdrawRoot', cutover.withdrawRoot)
     }
   }
@@ -1164,6 +1169,23 @@ export function scrubL1InterfaceRetiredEnv(productionYaml: any): PrepChartChange
     'DOGEOS_L1_INTERFACE_SCROLL_CHAIN_ADDRESS',
     'DOGEOS_L1_INTERFACE_SCROLL_MESSENGER_ADDRESS',
     'DOGEOS_L1_INTERFACE_SYSTEM_CONFIG_ADDRESS',
+  ])
+}
+
+export function scrubEthDaSubmitterRetiredEnv(productionYaml: any): PrepChartChange[] {
+  return removeConfigMapEnvKeys(productionYaml, [
+    'DOGEOS_ETH_DA_SUBMITTER_ETHEREUM__ETH_CHAIN_ID',
+    'DOGEOS_ETH_DA_SUBMITTER_ETHEREUM__L2_CHAIN_ID',
+    'DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_BATCH_HASH',
+    'DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_STATE_ROOT',
+    'DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_WITHDRAW_ROOT',
+    'DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_NEXT_WITHDRAW_INDEX',
+    'DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_NEXT_RELAYED_DEPOSIT_INDEX',
+    'DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_RELAYED_DEPOSIT_QUEUE_HASH',
+    'DOGEOS_ETH_DA_SUBMITTER_BATCH__MIN_CODEC_VERSION',
+    // Core beta.9 renamed batch.cutover.state_root to endpoint_block_hash and rejects
+    // the old key. The value changed meaning, so it is removed, not carried over.
+    'DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__STATE_ROOT',
   ])
 }
 
@@ -2831,6 +2853,9 @@ export default class SetupPrepCharts extends Command {
           ensureNamedSecretRef(productionYaml, 'fee-oracle-secret-env', feeOracleChanges)
         }
 
+        const capProblems = feeOracleLiveCapProblems(productionYaml.configMaps.env.data)
+        if (capProblems.length > 0) this.error(capProblems.join('\n'))
+
         if (feeOracleChanges.length > 0) {
           changes.push(...feeOracleChanges)
           updated = true
@@ -3187,17 +3212,7 @@ export default class SetupPrepCharts extends Command {
         })
 
         const retiredSubmitterChanges = [
-          ...removeConfigMapEnvKeys(productionYaml, [
-            'DOGEOS_ETH_DA_SUBMITTER_ETHEREUM__ETH_CHAIN_ID',
-            'DOGEOS_ETH_DA_SUBMITTER_ETHEREUM__L2_CHAIN_ID',
-            'DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_BATCH_HASH',
-            'DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_STATE_ROOT',
-            'DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_WITHDRAW_ROOT',
-            'DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_NEXT_WITHDRAW_INDEX',
-            'DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_NEXT_RELAYED_DEPOSIT_INDEX',
-            'DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_RELAYED_DEPOSIT_QUEUE_HASH',
-            'DOGEOS_ETH_DA_SUBMITTER_BATCH__MIN_CODEC_VERSION',
-          ]),
+          ...scrubEthDaSubmitterRetiredEnv(productionYaml),
           ...ensureConfigMapFileMount(
             productionYaml,
             'genesis',

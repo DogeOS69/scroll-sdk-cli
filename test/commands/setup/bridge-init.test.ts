@@ -339,6 +339,15 @@ describe('setup bridge-init protocol seed generation', () => {
     }
   })
 
+  it('refuses a min_deposit_sats below the core dust floor and keeps one at or above it', () => {
+    for (const bad of [0, 100_000, 999_999, 1_500_000.5, '100000000']) {
+      expect(build({min_deposit_sats: bad})).to.throw('protocol_config.min_deposit_sats must be an integer >= 1000000 sat (DUST_AMOUNT_SATS')
+    }
+
+    expect(build({min_deposit_sats: 1_000_000})().protocol_config_seed.protocol_config.min_deposit_sats).to.equal(1_000_000)
+    expect(build({})().protocol_config_seed.protocol_config.min_deposit_sats).to.equal(100_000_000)
+  })
+
   const update = (protocolConfig: Record<string, unknown>) => updateEthereumDaProtocolSeedConfig(
     {configToml, contractsConfig, existingProtocolSeedConfig: {protocol_config_seed: {protocol_config: protocolConfig}}, network: 'testnet'},
     helpers
@@ -367,7 +376,7 @@ describe('setup bridge-init protocol seed generation', () => {
               },
               key_rotation_min_grace_blocks: 12,
               key_rotation_min_grace_wf_txs: 300,
-              min_deposit_sats: 34_567,
+              min_deposit_sats: 2_500_000,
             },
           },
         },
@@ -378,7 +387,7 @@ describe('setup bridge-init protocol seed generation', () => {
 
     expect(result.protocol_config_seed.protocol_config.key_rotation_min_grace_blocks).to.equal(12)
     expect(result.protocol_config_seed.protocol_config).not.to.have.property('key_rotation_min_grace_wf_txs')
-    expect(result.protocol_config_seed.protocol_config.min_deposit_sats).to.equal(34_567)
+    expect(result.protocol_config_seed.protocol_config.min_deposit_sats).to.equal(2_500_000)
     expect(
       result.protocol_config_seed.protocol_config.deposit_queue_transform.message_queue_gas_limit
     ).to.equal(250_000)

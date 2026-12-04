@@ -12,7 +12,7 @@ import * as path from 'node:path'
 
 import { getSetupDefaultsPath } from '../../config/constants.js'
 import {KEY_ROTATION_MAX_GRACE_BLOCKS, KEY_ROTATION_MIN_GRACE_BLOCKS, PROTOCOL_VERSION} from '../../constants/deployment.js'
-import {MAX_RECOVERY_DELAY_BLOCKS, MIN_RECOVERY_DELAY_BLOCKS, assertGenesisSequencerAmount, assertOpeningBridgeFunding, coreHelperNetwork, recoveryTimelockBounds} from '../../utils/bridge-constants.js'
+import {MAX_RECOVERY_DELAY_BLOCKS, MIN_RECOVERY_DELAY_BLOCKS, assertGenesisSequencerAmount, assertMinDepositSats, assertOpeningBridgeFunding, coreHelperNetwork, recoveryTimelockBounds} from '../../utils/bridge-constants.js'
 import { hasEnvRef, resolveInlineEnvRefs } from '../../utils/deployment-spec-generator.js'
 import { loadDogeNetworkFromDogeConfig } from '../../utils/doge-config.js'
 import {resolveEthereumRpc} from '../../utils/ethereum-rpc-secrets.js'
@@ -248,6 +248,7 @@ export function buildEthereumDaProtocolSeedConfig(
   protocolConfig.eth_chain_id = ethChainId
   normalizeMinGrace(protocolConfig)
   protocolConfig.min_deposit_sats ??= 100_000_000
+  assertMinDepositSats(protocolConfig.min_deposit_sats)
   protocolConfig.deposit_queue_transform ??= {}
   protocolConfig.deposit_queue_transform.l1_scroll_messenger_address = helpers.getContractAddress(
     inputs.contractsConfig,

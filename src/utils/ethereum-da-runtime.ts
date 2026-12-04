@@ -15,6 +15,13 @@ export interface EthereumDaRuntimeConfig {
   submitterDbPath?: string
 }
 
+/**
+ * Core beta.9 renamed `batch.cutover.state_root` to `endpoint_block_hash` and rejects the old
+ * key. The value changed meaning too, so a stale state root is never copied across.
+ */
+export const RETIRED_CUTOVER_STATE_ROOT_MESSAGE = 'was replaced by ethereumDa.batch.cutover.endpointBlockHash (dogeos-core v0.3.0-beta.9). '
+  + 'Set endpointBlockHash to the block hash of the last L2 block in batch lastBatchIndex, not that block\'s state root, and remove stateRoot'
+
 export const ETHEREUM_DA_RUNTIME_FIELDS = [
   'confirmationDepth', 'confirmerPollIntervalMs', 'fetchLimit', 'finalizationDepth',
   'l2Confirmations', 'l2RpcUrl', 'lifecycleDbPath', 'maxBlobBaseFeeWei',

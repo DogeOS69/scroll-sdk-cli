@@ -99,6 +99,23 @@ namespace there is an error. Sequencer and bootnode values get a warning for
 anything beyond those four, and the internal RPC values for anything beyond
 those and `debug`, which proof materialization and explorer tracing call.
 
+It reads the hardfork schedule in `.data/genesis.json` as Core
+`v0.3.0-beta.10` parses it. A missing `tsukiV2Time`, a fork set without its
+predecessor or before it, the retired `tsukiFeeParamsTime`, or another key
+naming a DogeOS fork that Core does not accept is an error: the DA submitter,
+proof coordinator and materializer refuse such a genesis. A fresh deployment
+sets `tsukiV2Time` to 0; any other value gets a warning, because only a
+scheduled upgrade of an existing chain activates TsukiV2 later. `setup genesis`
+refuses a generated genesis with a schedule error.
+
+When `values/fee-oracle-production.yaml` sets
+`DOGEOS_FEE_ORACLE_ETHEREUM_DA__CONTRACT_WRITE_MODE` to `live`, both
+`..._UPDATE_POLICY__BASE_FEE_SPIKE_CAP_DOGEWEI_DEC` and
+`..._UPDATE_POLICY__BLOB_FEE_SPIKE_CAP_DOGEWEI_DEC` must be non-zero decimal
+integers (Core #1735); fee-oracle `v0.3.0-beta.10` and later refuse to start
+otherwise. `prep-charts` applies the same check. The CLI does not choose cap
+values; take them from the SDK fee-oracle example or your own policy.
+
 Two more warnings compare withdrawal alert levels with the eth-da-submitter
 `max_withdrawals_per_da_tx`. In Kubernetes the submitter reads that limit only
 from `DOGEOS_ETH_DA_SUBMITTER_BATCH__MAX_WITHDRAWALS_PER_DA_TX` in its values: a
