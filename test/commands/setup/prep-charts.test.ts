@@ -27,6 +27,7 @@ import PrepCharts, {
   buildWithdrawalBlobSourcePrepEnv,
   ensureConfigMapFileMount,
   ensureCubesignerPolicyKeyBinding,
+  ethDaCutoverEnvProblems,
   getEthereumDaS3PublicBaseUrl,
   getEthereumDaS3PublicBlobUrl,
   getL2RethRpcIngressConfigKey,
@@ -905,6 +906,11 @@ describe('setup prep-charts eth-da-submitter updates', () => {
     ])
     expect(values.configMaps.env.data).to.deep.equal({DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__LAST_BATCH_INDEX: '4379'})
     expect(scrubEthDaSubmitterRetiredEnv(values)).to.deep.equal([])
+    const [problem] = ethDaCutoverEnvProblems(values)
+    expect(problem).to.include('CUTOVER__ENDPOINT_BLOCK_HASH').and.to.include('CUTOVER__LAST_BATCH_INDEX')
+    values.configMaps.env.data.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__ENDPOINT_BLOCK_HASH = `0x${'4'.repeat(64)}`
+    expect(ethDaCutoverEnvProblems(values)).to.deep.equal([])
+    expect(ethDaCutoverEnvProblems({configMaps: {env: {data: {DOGEOS_ETH_DA_SUBMITTER_BATCH__MAX_L2_GAS_PER_CHUNK: '1'}}}})).to.deep.equal([])
   })
 
   it('refuses the retired cutover stateRoot and names its replacement', () => {

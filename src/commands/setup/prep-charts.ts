@@ -37,7 +37,7 @@ import {DSTACK_CONTROLLER_VALUES_FILE, DSTACK_MONITORING_VALUES_FILE, generateDs
 import {dstackServerConfigChecksum, readDstackCredentials} from '../../utils/dstack-credentials.js'
 import {readDstackControllerConfig} from '../../utils/dstack-database.js'
 import {verifyDstackAcmCertificate} from '../../utils/dstack-internal-tls.js'
-import {type EthereumDaRuntimeConfig, RETIRED_CUTOVER_STATE_ROOT_MESSAGE, ethereumDaMainnetPolicyErrors, ethereumDaRuntimeEnv, resolveEthereumDaSubmitterPolicy} from '../../utils/ethereum-da-runtime.js'
+import {ETH_DA_SUBMITTER_RETIRED_ENV, type EthereumDaRuntimeConfig, RETIRED_CUTOVER_STATE_ROOT_MESSAGE, ethDaCutoverEnvProblems, ethereumDaMainnetPolicyErrors, ethereumDaRuntimeEnv, resolveEthereumDaSubmitterPolicy} from '../../utils/ethereum-da-runtime.js'
 import {ETHEREUM_RPC_KEYS, proofCoordinatorRpcKeys, readEthereumRpcSecretStore, reconcileEthereumRpcSecrets} from '../../utils/ethereum-rpc-secrets.js'
 import {projectExistingAlbDirectory, projectSharedAlbValues, readExistingAlbSpec, suppressExistingAlbIngress, validateExistingAlb} from '../../utils/existing-alb.js'
 import {feeOracleLiveCapProblems} from '../../utils/fee-oracle-live-policy.js'
@@ -1173,21 +1173,10 @@ export function scrubL1InterfaceRetiredEnv(productionYaml: any): PrepChartChange
 }
 
 export function scrubEthDaSubmitterRetiredEnv(productionYaml: any): PrepChartChange[] {
-  return removeConfigMapEnvKeys(productionYaml, [
-    'DOGEOS_ETH_DA_SUBMITTER_ETHEREUM__ETH_CHAIN_ID',
-    'DOGEOS_ETH_DA_SUBMITTER_ETHEREUM__L2_CHAIN_ID',
-    'DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_BATCH_HASH',
-    'DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_STATE_ROOT',
-    'DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_WITHDRAW_ROOT',
-    'DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_NEXT_WITHDRAW_INDEX',
-    'DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_NEXT_RELAYED_DEPOSIT_INDEX',
-    'DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_RELAYED_DEPOSIT_QUEUE_HASH',
-    'DOGEOS_ETH_DA_SUBMITTER_BATCH__MIN_CODEC_VERSION',
-    // Core beta.9 renamed batch.cutover.state_root to endpoint_block_hash and rejects
-    // the old key. The value changed meaning, so it is removed, not carried over.
-    'DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__STATE_ROOT',
-  ])
+  return removeConfigMapEnvKeys(productionYaml, [...ETH_DA_SUBMITTER_RETIRED_ENV])
 }
+
+
 
 export function removeEnvArrayKeys(
   productionYaml: any,
@@ -3259,6 +3248,11 @@ export default class SetupPrepCharts extends Command {
           }
         }
 
+        // After doge-config's cutover values are written, so a migration from the retired
+        // stateRoot to endpointBlockHash in doge-config passes.
+        const cutoverProblems = ethDaCutoverEnvProblems(productionYaml)
+        if (cutoverProblems.length > 0) this.error(cutoverProblems.join('\n'))
+
         const initialBatchChanges = applyEthDaSubmitterInitialBatchSidecar(
           productionYaml,
           this.dogeConfig.ethereumDa?.batch?.initialBatchSidecarJson
@@ -3803,3 +3797,5 @@ export default class SetupPrepCharts extends Command {
     }
   }
 }
+
+export {ethDaCutoverEnvProblems} from '../../utils/ethereum-da-runtime.js'

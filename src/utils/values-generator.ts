@@ -442,6 +442,11 @@ function generateL2RethValues(spec: DeploymentSpec, role: 'bootnode' | 'rpc' | '
     throw new Error(`images.services.${serviceKey[role]} must reference a Reth image; l2geth is retired`)
   }
 
+  // Spec examples leave the Reth release as a placeholder where no default is qualified (mainnet).
+  if (/todo|replace_with/i.test(image.tag)) {
+    throw new Error(`images.services.${serviceKey[role]}.tag is still the placeholder ${image.tag}; select a qualified rollup-node release`)
+  }
+
   const sequencer = role === 'sequencer'
   // Existing ALB bindings explicitly select which public RPC endpoints exist.
   const alb = spec.infrastructure.aws?.alb

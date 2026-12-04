@@ -1,9 +1,9 @@
 import {expect} from 'chai'
 
-import {FEE_ORACLE_SPIKE_CAP_ENV, feeOracleLiveCapProblems} from '../../src/utils/fee-oracle-live-policy.js'
+import {FEE_ORACLE_FIRST_VALID_ENV, FEE_ORACLE_SPIKE_CAP_ENV, feeOracleLiveCapProblems} from '../../src/utils/fee-oracle-live-policy.js'
 
 const [BASE_CAP, BLOB_CAP] = FEE_ORACLE_SPIKE_CAP_ENV
-const live = (caps: Record<string, unknown>) => ({DOGEOS_FEE_ORACLE_ETHEREUM_DA__CONTRACT_WRITE_MODE: 'live', ...caps})
+const live = (caps: Record<string, unknown>) => ({DOGEOS_FEE_ORACLE_ETHEREUM_DA__CONTRACT_WRITE_MODE: 'live', [FEE_ORACLE_FIRST_VALID_ENV]: 'hold', ...caps})
 
 describe('fee-oracle live-mode spike caps', () => {
   it('accepts a live oracle with both caps set to non-zero decimals', () => {
@@ -26,5 +26,14 @@ describe('fee-oracle live-mode spike caps', () => {
     }
 
     expect(feeOracleLiveCapProblems(live({}))).to.have.length(2)
+  })
+
+  it('refuses a live oracle whose first valid window policy is not hold', () => {
+    const caps = {[BASE_CAP]: '1', [BLOB_CAP]: '1'}
+    for (const value of [undefined, '', 'update']) {
+      const problems = feeOracleLiveCapProblems(live({...caps, [FEE_ORACLE_FIRST_VALID_ENV]: value}))
+      expect(problems, String(value)).to.have.length(1)
+      expect(problems[0]).to.include(FEE_ORACLE_FIRST_VALID_ENV).and.to.include('hold')
+    }
   })
 })

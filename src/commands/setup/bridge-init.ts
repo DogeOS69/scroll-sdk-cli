@@ -16,6 +16,7 @@ import {MAX_RECOVERY_DELAY_BLOCKS, MIN_RECOVERY_DELAY_BLOCKS, assertGenesisSeque
 import { hasEnvRef, resolveInlineEnvRefs } from '../../utils/deployment-spec-generator.js'
 import { loadDogeNetworkFromDogeConfig } from '../../utils/doge-config.js'
 import {resolveEthereumRpc} from '../../utils/ethereum-rpc-secrets.js'
+import {validateGenesisForkSchedule} from '../../utils/genesis-predeploys.js'
 import {ensureGenesisSequencerTransaction} from '../../utils/genesis-sequencer-transaction.js'
 import { CliExitError, JsonOutputContext } from '../../utils/json-output.js'
 import {assertHelperFundingImage, bindManagedHelperWallets} from '../../utils/preparation-helper.js'
@@ -790,6 +791,14 @@ export class BridgeInitCommand extends Command {
         )
       }
 
+      let forkWarnings: string[] = []
+      try {
+        forkWarnings = validateGenesisForkSchedule(genesisJson?.config, 'values/genesis.yaml')
+      } catch (error) {
+        this.jsonCtx.error('E602_INVALID_GENESIS_CONFIG', error instanceof Error ? error.message : String(error), 'CONFIGURATION', true, { path: genesisYamlPath })
+      }
+
+      for (const warning of forkWarnings) this.jsonCtx.addWarning(warning)
       fs.mkdirSync(dataDir, { recursive: true })
       fs.writeFileSync(genesisJsonPath, JSON.stringify(genesisJson, null, 2))
       this.jsonCtx.info(`Extracted values/genesis.yaml scrollConfig to ${genesisJsonPath}`)

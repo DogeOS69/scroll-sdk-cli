@@ -1,5 +1,10 @@
 import {expect} from 'chai'
+import * as yaml from 'js-yaml'
+import * as fs from 'node:fs'
+import * as os from 'node:os'
+import * as path from 'node:path'
 
+import {validateGenesisForkSchedule, validateGenesisForkScheduleFile} from '../../src/utils/genesis-predeploys.js'
 import {inspectGenesisForkSchedule} from '../../src/utils/native-reth-genesis.js'
 
 const FRESH = {chainId: 1, euclidV2Time: 0, feynmanTime: 0, galileoTime: 0, galileoV2Time: 0, tsukiTime: 0, tsukiV2Time: 0}
@@ -41,3 +46,28 @@ describe('L2 genesis hardfork schedule', () => {
     expect(inspectGenesisForkSchedule().errors).to.deep.equal(['L2 genesis has no config object'])
   })
 })
+
+describe('generated genesis hardfork schedule gate', () => {
+  it('refuses an rc.11-style schedule without tsukiV2Time and names the contracts release to use', () => {
+    expect(() => validateGenesisForkSchedule(without(FRESH, 'tsukiV2Time'), 'values/genesis.yaml'))
+      .to.throw('values/genesis.yaml has an unsupported hardfork schedule').and.to.match(/rc\.12/)
+    expect(validateGenesisForkSchedule(FRESH, 'values/genesis.yaml')).to.deep.equal([])
+    expect(validateGenesisForkSchedule({...FRESH, tsukiV2Time: 1_800_000_000}, 'values/genesis.yaml')).to.have.length(1)
+  })
+
+  it('reads the schedule from genesis.yaml scrollConfig in string or object form', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'genesis-forks-'))
+    try {
+      const file = path.join(dir, 'genesis.yaml')
+      fs.writeFileSync(file, yaml.dump({scrollConfig: JSON.stringify({alloc: {}, config: FRESH})}))
+      expect(validateGenesisForkScheduleFile(file)).to.deep.equal([])
+      fs.writeFileSync(file, yaml.dump({scrollConfig: {alloc: {}, config: without(FRESH, 'tsukiV2Time')}}))
+      expect(() => validateGenesisForkScheduleFile(file)).to.throw('Generated genesis has an unsupported hardfork schedule')
+      fs.writeFileSync(file, 'scrollConfig: "{not json"')
+      expect(() => validateGenesisForkScheduleFile(file)).to.throw('valid genesis config')
+    } finally {
+      fs.rmSync(dir, {force: true, recursive: true})
+    }
+  })
+})
+

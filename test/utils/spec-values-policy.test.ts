@@ -322,6 +322,28 @@ describe('spec values runtime policy across entry points', () => {
     }
   })
 
+  it('migrates an older cutover values file from the retired state root to the endpoint block hash', async () => {
+    const prefix = 'DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__'
+    const hash = (digit: string) => `0x${digit.repeat(64)}`
+    const cutover = {endpointBlockHash: hash('3'), lastBatchHash: hash('1'), lastBatchIndex: 4379, nextRelayedDepositIndex: 24_922, nextWithdrawIndex: 13_047, relayedDepositQueueHash: hash('2'), withdrawRoot: hash('4')}
+    const directory = path.join(root, 'deployment')
+    await run('--values-only', directory, '--sdk-dir', sdk)
+    // Values written by an older CLI: every cutover key, with the retired STATE_ROOT.
+    const file = path.join(directory, 'values/eth-da-submitter-production.yaml')
+    const values = yaml.load(fs.readFileSync(file, 'utf8')) as any
+    Object.assign(values.configMaps.env.data, {
+      [`${prefix}LAST_BATCH_HASH`]: hash('1'), [`${prefix}LAST_BATCH_INDEX`]: '4379', [`${prefix}NEXT_RELAYED_DEPOSIT_INDEX`]: '24922',
+      [`${prefix}NEXT_WITHDRAW_INDEX`]: '13047', [`${prefix}RELAYED_DEPOSIT_QUEUE_HASH`]: hash('2'), [`${prefix}STATE_ROOT`]: hash('9'), [`${prefix}WITHDRAW_ROOT`]: hash('4'),
+    })
+    fs.writeFileSync(file, yaml.dump(values))
+    spec.ethereumDa!.batch = {...spec.ethereumDa!.batch, cutover} as any
+    spec.ethereumDa!.l2StartBlockNumber = 2_898_792
+    await run('--values-only', directory, '--force')
+    const env = read(directory, 'eth-da-submitter').configMaps.env.data
+    expect(env[`${prefix}ENDPOINT_BLOCK_HASH`]).to.equal(hash('3'))
+    expect(env).not.to.have.property(`${prefix}STATE_ROOT`)
+  })
+
   it('uses identical committed policy in bootstrap, with-values and values-only using the conventional SDK path', async () => {
     fs.writeFileSync(path.join(sdk, 'examples/values/l2-reth-rpc-production.yaml'), 'reth: {extraArgs: []}\n')
     const outputs = []

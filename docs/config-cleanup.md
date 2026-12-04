@@ -47,9 +47,11 @@ inputs before they reach a service that would refuse them:
   `[batch.cutover]` section rejects unknown keys). The value is the block hash
   of the last L2 block in batch `lastBatchIndex`, not that block's state root,
   so the CLI refuses a spec or doge-config that still carries `stateRoot`
-  instead of copying it. `prep-charts` removes a leftover
-  `DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__STATE_ROOT` from existing values and
-  writes `DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__ENDPOINT_BLOCK_HASH`.
+  instead of copying it. `prep-charts` and `setup generate-from-spec` remove a
+  leftover `DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__STATE_ROOT` from existing
+  values and write `DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__ENDPOINT_BLOCK_HASH`
+  from the cutover input. Both, and `setup deployment-preflight`, refuse values
+  that set other `CUTOVER__*` keys without `ENDPOINT_BLOCK_HASH`.
 - `protocol_config.min_deposit_sats` in `.data/protocol_seed.toml` must be at
   least 1,000,000 sat (`DUST_AMOUNT_SATS`, Core #1585). `setup bridge-init`
   refuses a lower value before it writes the seed or builds the protocol

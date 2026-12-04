@@ -966,6 +966,18 @@ describe('deployment-spec-generator', () => {
       expect(result.errors.some(e => e.code === 'E006_INVALID_IMAGE_CONFIG')).to.be.true;
     });
 
+    it('accepts a tag pinned by digest, as the SDK examples write them', () => {
+      const spec = createMinimalSpec();
+      const digest = `sha256:${'a'.repeat(64)}`;
+      spec.images = { services: { l2Rpc: { tag: `tsuki-v0.14.3@${digest}` }, l2Sequencer: { tag: `v0.3.0-beta.10@${digest}` } } };
+      const tagErrors = () => validateDeploymentSpec(spec).errors.filter(e => e.code === 'E006_INVALID_IMAGE_CONFIG' && /l2(?:Rpc|Sequencer)\.tag$/.test(e.path ?? ''));
+      expect(tagErrors()).to.have.lengthOf(0);
+      for (const tag of [`v1@sha256:${'a'.repeat(63)}`, `v1@sha256:${'A'.repeat(64)}`, `v1@md5:${'a'.repeat(32)}`, `@${digest}`]) {
+        spec.images = { services: { l2Sequencer: { tag } } };
+        expect(tagErrors(), tag).to.have.lengthOf(1);
+      }
+    });
+
     it('allows $ENV: refs in image tags without format validation', () => {
       const spec = createMinimalSpec();
       spec.images = { services: { l2Sequencer: { tag: '$ENV:IMAGE_TAG' } } };
@@ -2033,6 +2045,12 @@ describe('deployment-spec-generator', () => {
       const spec = createMinimalSpec();
       spec.images = {services: {l2Rpc: {repository: 'scrolltech/l2geth', tag: 'old'}}};
       expect(() => generateValuesFiles(spec)).to.throw('l2geth is retired');
+    });
+
+    it('rejects a placeholder Reth release left from the mainnet example', () => {
+      const spec = createMinimalSpec();
+      spec.images = {services: {l2Rpc: {repository: 'dogeos69/rollup-node', tag: 'TODO_QUALIFIED_ROLLUP_NODE_TAG'}}};
+      expect(() => generateValuesFiles(spec)).to.throw('images.services.l2Rpc.tag is still the placeholder');
     });
 
     it('projects reviewed CubeSigner production policy evidence and key binding', () => {

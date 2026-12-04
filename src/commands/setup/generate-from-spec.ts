@@ -15,6 +15,7 @@ import {
   writeGeneratedConfigs
 } from '../../utils/deployment-spec-generator.js'
 import {dstackServerConfigChecksum, readDstackCredentials} from '../../utils/dstack-credentials.js'
+import {ETH_DA_SUBMITTER_RETIRED_ENV, ethDaCutoverEnvProblems} from '../../utils/ethereum-da-runtime.js'
 import {reconcileEthereumRpcSecrets} from '../../utils/ethereum-rpc-secrets.js'
 import {ALB_SERVICES, preserveSharedAlbPaths, projectExistingAlb, validateExistingAlbSdk} from '../../utils/existing-alb.js'
 import {validateExistingNlbSdk} from '../../utils/existing-nlb.js'
@@ -322,6 +323,14 @@ export default class GenerateFromSpec extends Command {
           // Bootstrap produces editable templates; preparation validates ACM inputs.
           reconcileDeploymentIngresses(values, file.replace(/-production.*$/, ''), false)
           reconcileEthereumRpcSecrets(values, file.replace(/-production.*$/, ''), getSecretProviderConfig(spec))
+          if (file === 'eth-da-submitter-production.yaml') {
+            // An existing values file may predate Core renames, such as CUTOVER__STATE_ROOT.
+            const data = values.configMaps?.env?.data
+            if (data && typeof data === 'object') for (const key of ETH_DA_SUBMITTER_RETIRED_ENV) delete data[key]
+            const problems = ethDaCutoverEnvProblems(values)
+            if (problems.length > 0) throw new Error(problems.join('\n'))
+          }
+
           valuesFiles[file] = yaml.dump(values, {lineWidth: -1, noRefs: true})
         }
       }

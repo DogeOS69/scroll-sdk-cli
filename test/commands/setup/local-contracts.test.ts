@@ -87,7 +87,7 @@ describe('local contracts generation', () => {
     setScript(`echo generator-log
       ${outputFiles.filter(file => file !== 'genesis.yaml').map(file => `echo '# generated' > volume/${file}`).join('\n')}
       cat > volume/genesis.yaml <<'GENESIS'
-${JSON.stringify({scrollConfig: {alloc: Object.fromEntries(['0x0000f90827f1c53a10cb7a02335b175320002935', GENESIS_PREDEPLOYS.L1_GAS_PRICE_ORACLE, GENESIS_PREDEPLOYS.L2_MESSAGE_QUEUE, GENESIS_PREDEPLOYS.L2_NATIVE_DOGE_TOKEN].map(address => [address, {code: address === GENESIS_PREDEPLOYS.L2_MESSAGE_QUEUE ? messageQueueCode : '0x6000'}]))}})}
+${JSON.stringify({scrollConfig: {alloc: Object.fromEntries(['0x0000f90827f1c53a10cb7a02335b175320002935', GENESIS_PREDEPLOYS.L1_GAS_PRICE_ORACLE, GENESIS_PREDEPLOYS.L2_MESSAGE_QUEUE, GENESIS_PREDEPLOYS.L2_NATIVE_DOGE_TOKEN].map(address => [address, {code: address === GENESIS_PREDEPLOYS.L2_MESSAGE_QUEUE ? messageQueueCode : '0x6000'}])), config: {chainId: 1, euclidV2Time: 0, feynmanTime: 0, galileoTime: 0, galileoV2Time: 0, tsukiTime: 0, tsukiV2Time: 0}}})}
 GENESIS`)
     const preload = path.join(dir, 'no-fetch.mjs')
     fs.writeFileSync(preload, "globalThis.fetch = async () => {throw new Error('Image resolution is forbidden')};")

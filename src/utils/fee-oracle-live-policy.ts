@@ -11,6 +11,9 @@ export const FEE_ORACLE_SPIKE_CAP_ENV = [
   'DOGEOS_FEE_ORACLE_ETHEREUM_DA__UPDATE_POLICY__BLOB_FEE_SPIKE_CAP_DOGEWEI_DEC',
 ] as const
 
+/** Core's live gate also requires `hold`, so a cold start cannot publish a single-sample window. */
+export const FEE_ORACLE_FIRST_VALID_ENV = 'DOGEOS_FEE_ORACLE_ETHEREUM_DA__UPDATE_POLICY__FIRST_VALID_ORACLE_VALUES'
+
 /**
  * Problems that would stop a live fee-oracle at startup, read from its ConfigMap env. Core
  * defaults the write mode to `dry_run`, which needs no caps. The CLI does not choose cap
@@ -30,6 +33,11 @@ export function feeOracleLiveCapProblems(envData?: Record<string, unknown>): str
     if (reason) {
       problems.push(`fee-oracle configMaps.env.data.${key} ${reason}; with ${CONTRACT_WRITE_MODE_ENV}=live, fee-oracle v0.3.0-beta.10 and later refuse to start unless both spike caps are non-zero decimal integers (dogewei). Set both caps in values/fee-oracle-production.yaml (see the SDK fee-oracle example), or use dry_run`)
     }
+  }
+
+  const firstValid = String(envData?.[FEE_ORACLE_FIRST_VALID_ENV] ?? '').trim()
+  if (firstValid !== 'hold') {
+    problems.push(`fee-oracle configMaps.env.data.${FEE_ORACLE_FIRST_VALID_ENV} is ${firstValid === '' ? 'not set (Core defaults to update)' : `"${firstValid}"`}; with ${CONTRACT_WRITE_MODE_ENV}=live, fee-oracle refuses to start unless it is hold, so a cold start cannot publish a single-sample window. Set it to hold in values/fee-oracle-production.yaml (see the SDK fee-oracle example), or use dry_run`)
   }
 
   return problems

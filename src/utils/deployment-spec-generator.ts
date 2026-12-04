@@ -1405,11 +1405,12 @@ export function validateDeploymentSpec(rawSpec: DeploymentSpec): ValidationResul
 
         // Validate tag format (should not contain spaces or invalid characters)
         if (imageConfig.tag && !hasEnvRef(imageConfig.tag)) {
-          const tagPattern = /^[\w.-]+$/
+          // A tag may carry a digest pin (`v1.2.3@sha256:<64 hex>`), as the SDK examples do.
+          const tagPattern = /^[\w.-]+(?:@sha256:[\da-f]{64})?$/
           if (!tagPattern.test(imageConfig.tag)) {
             errors.push({
               code: 'E006_INVALID_IMAGE_CONFIG',
-              message: `Invalid image tag format: ${imageConfig.tag}. Tags should contain only alphanumeric characters, dots, underscores, and hyphens`,
+              message: `Invalid image tag format: ${imageConfig.tag}. Tags should contain only alphanumeric characters, dots, underscores, and hyphens, optionally followed by @sha256:<64 hex digest>`,
               path: `images.services.${serviceName}.tag`
             })
           }

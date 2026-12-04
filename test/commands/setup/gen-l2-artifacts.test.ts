@@ -17,7 +17,8 @@ function genesisOutput() {
     ...Object.values(GENESIS_PREDEPLOYS), '0x0000f90827f1c53a10cb7a02335b175320002935',
   ].map(address => [address, {code: '0x60006000'}]))
   alloc[GENESIS_PREDEPLOYS.L2_MESSAGE_QUEUE] = {code: messageQueueCode}
-  return {scrollConfig: {alloc}}
+  // Every fork through TsukiV2 at 0, as the contracts rc.12 template writes.
+  return {scrollConfig: {alloc, config: {chainId: 1, euclidV2Time: 0, feynmanTime: 0, galileoTime: 0, galileoV2Time: 0, tsukiTime: 0, tsukiV2Time: 0}}}
 }
 
 describe('gen-l2-artifacts explicit image selection', () => {
@@ -147,6 +148,19 @@ describe('gen-l2-artifacts integrated preflight', () => {
     try { await cmd.run() } catch (error) { failure = error }
     expect(docker.calledOnce).to.equal(true)
     expect((failure as Error).message).to.include('L1_GAS_PRICE_ORACLE')
+    expect(cmd.processYamlFiles.called).to.equal(false)
+  })
+
+  it('rejects freshly generated output with an rc.11 hardfork schedule before copying or reporting success', async () => {
+    fs.writeFileSync('config.toml', `${accounts}[sequencer]\nL2GETH_SIGNER_ADDRESS = "${address}"\n`)
+    const output = genesisOutput()
+    delete (output.scrollConfig.config as Record<string, unknown>).tsukiV2Time
+    fs.writeFileSync('genesis.yaml', JSON.stringify(output))
+    const {cmd, docker} = command()
+    let failure: unknown
+    try { await cmd.run() } catch (error) { failure = error }
+    expect(docker.calledOnce).to.equal(true)
+    expect((failure as Error).message).to.include('unsupported hardfork schedule').and.to.include('tsukiV2Time')
     expect(cmd.processYamlFiles.called).to.equal(false)
   })
 
