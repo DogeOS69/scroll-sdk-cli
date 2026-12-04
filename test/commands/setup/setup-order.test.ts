@@ -84,6 +84,69 @@ opening_bridge_custody = [{ tx_hex = "${openingCustodyFixture('51').tx_hex}", vo
     })
   }
 
+  const secretDestination = (name: string) => ({[name]: {data: [{remoteRef: {key: `dogeos/${name}`, property: 'FIXTURE'}, secretKey: 'FIXTURE'}]}})
+  const prepare = () => execute(process.execPath, [cli, 'setup', 'prep-charts', '-N', '--json'], {cwd: root})
+
+  it('refuses a live fee oracle without spike caps or hold, including a write mode set in the env list', async () => {
+    fs.appendFileSync(path.join(root, '.data/doge-config.toml'), `
+[accounts]
+L2_GAS_ORACLE_SENDER_ADDR = "0x3333333333333333333333333333333333333333"
+[signers.l2GasOracleSender]
+backend = "local"
+`)
+    const file = path.join(root, 'values/fee-oracle-production.yaml')
+    const policy = 'DOGEOS_FEE_ORACLE_ETHEREUM_DA__UPDATE_POLICY__'
+    const write = (data: Record<string, string>, env: Array<{name: string; value: string}> = []) => fs.writeFileSync(file, yaml.dump({
+      configMaps: {env: {data}}, env, externalSecrets: secretDestination('fee-oracle-secret-env'),
+    }))
+    const refusal = async () => {
+      // oclif wraps error text across ' ›' lines; join them back.
+      try {await prepare()} catch (error) {return `${(error as {stdout?: string}).stdout ?? ''}${(error as {stderr?: string}).stderr ?? String(error)}`.replaceAll(/\n\s*›\s*/g, '')}
+      return ''
+    }
+
+    write({DOGEOS_FEE_ORACLE_ETHEREUM_DA__CONTRACT_WRITE_MODE: 'live'})
+    expect(await refusal()).to.include(`${policy}BASE_FEE_SPIKE_CAP_DOGEWEI_DEC is not set`).and.to.include(`${policy}FIRST_VALID_ORACLE_VALUES`)
+    write({}, [{name: 'DOGEOS_FEE_ORACLE_ETHEREUM_DA__CONTRACT_WRITE_MODE', value: 'live'}])
+    expect(await refusal()).to.include(`${policy}BASE_FEE_SPIKE_CAP_DOGEWEI_DEC is not set`)
+    write({
+      [`${policy}BASE_FEE_SPIKE_CAP_DOGEWEI_DEC`]: '100000000000000', [`${policy}BLOB_FEE_SPIKE_CAP_DOGEWEI_DEC`]: '6000000000000',
+      [`${policy}FIRST_VALID_ORACLE_VALUES`]: 'hold', DOGEOS_FEE_ORACLE_ETHEREUM_DA__CONTRACT_WRITE_MODE: 'live',
+    })
+    expect(await refusal()).to.equal('')
+  })
+
+  it('migrates older cutover values from the retired state root to the endpoint block hash', async () => {
+    const prefix = 'DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__'
+    const hash = (digit: string) => `0x${digit.repeat(64)}`
+    const file = path.join(root, 'values/eth-da-submitter-production.yaml')
+    // Values written by an older CLI: every cutover key, with the retired STATE_ROOT.
+    fs.writeFileSync(file, yaml.dump({configMaps: {env: {data: {
+      [`${prefix}LAST_BATCH_HASH`]: hash('1'), [`${prefix}LAST_BATCH_INDEX`]: '4379', [`${prefix}NEXT_RELAYED_DEPOSIT_INDEX`]: '24922',
+      [`${prefix}NEXT_WITHDRAW_INDEX`]: '13047', [`${prefix}RELAYED_DEPOSIT_QUEUE_HASH`]: hash('2'), [`${prefix}STATE_ROOT`]: hash('9'), [`${prefix}WITHDRAW_ROOT`]: hash('4'),
+    }}}, externalSecrets: secretDestination('eth-da-submitter-secret-env')}))
+    fs.appendFileSync(path.join(root, '.data/doge-config.toml'), `
+[accounts]
+L1_COMMIT_SENDER_ADDR = "0x2222222222222222222222222222222222222222"
+[signers.l1CommitSender]
+backend = "local"
+[ethereumDa]
+l2StartBlockNumber = 2898792
+[ethereumDa.batch.cutover]
+endpointBlockHash = "${hash('3')}"
+lastBatchHash = "${hash('1')}"
+lastBatchIndex = 4379
+nextRelayedDepositIndex = 24922
+nextWithdrawIndex = 13047
+relayedDepositQueueHash = "${hash('2')}"
+withdrawRoot = "${hash('4')}"
+`)
+    await prepare()
+    const env = (yaml.load(fs.readFileSync(file, 'utf8')) as {configMaps: {env: {data: Record<string, string>}}}).configMaps.env.data
+    expect(env[`${prefix}ENDPOINT_BLOCK_HASH`]).to.equal(hash('3'))
+    expect(env).not.to.have.property(`${prefix}STATE_ROOT`)
+  })
+
   it('explains the missing proof topology before kit export and writes no kit', async () => {
     try {
       await execute(process.execPath, [cli, 'setup', 'export-deployment-kit', '--json'], {cwd: root})

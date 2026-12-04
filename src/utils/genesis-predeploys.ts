@@ -49,7 +49,7 @@ export function validateGenesisPredeploys(file: string): void {
  */
 export function validateGenesisForkSchedule(config: unknown, source: string): string[] {
   const {errors, warnings} = inspectGenesisForkSchedule(config)
-  if (errors.length > 0) throw new Error(`${source} has an unsupported hardfork schedule: ${errors.join('; ')}. Regenerate it with contracts dogeos-v0.3.0-rc.12 or later.`)
+  if (errors.length > 0) throw new Error(`${source} has an unsupported hardfork schedule: ${errors.join('; ')}`)
   return warnings
 }
 

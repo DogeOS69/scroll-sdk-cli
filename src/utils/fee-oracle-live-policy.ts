@@ -15,6 +15,22 @@ export const FEE_ORACLE_SPIKE_CAP_ENV = [
 export const FEE_ORACLE_FIRST_VALID_ENV = 'DOGEOS_FEE_ORACLE_ETHEREUM_DA__UPDATE_POLICY__FIRST_VALID_ORACLE_VALUES'
 
 /**
+ * The fee-oracle env Core sees: the ConfigMap env (envFrom), overridden by the container `env:`
+ * list, which Kubernetes applies last.
+ */
+export function feeOracleValuesEnv(values: unknown): Record<string, unknown> {
+  const v = values as {configMaps?: {env?: {data?: Record<string, unknown>}}; env?: unknown} | undefined
+  const merged: Record<string, unknown> = {...v?.configMaps?.env?.data}
+  if (Array.isArray(v?.env)) {
+    for (const entry of v.env as Array<{name?: unknown; value?: unknown}>) {
+      if (entry && typeof entry.name === 'string' && entry.value !== undefined) merged[entry.name] = entry.value
+    }
+  }
+
+  return merged
+}
+
+/**
  * Problems that would stop a live fee-oracle at startup, read from its ConfigMap env. Core
  * defaults the write mode to `dry_run`, which needs no caps. The CLI does not choose cap
  * values: they are policy owned by the values template or the operator.

@@ -40,7 +40,7 @@ import {verifyDstackAcmCertificate} from '../../utils/dstack-internal-tls.js'
 import {ETH_DA_SUBMITTER_RETIRED_ENV, type EthereumDaRuntimeConfig, RETIRED_CUTOVER_STATE_ROOT_MESSAGE, ethDaCutoverEnvProblems, ethereumDaMainnetPolicyErrors, ethereumDaRuntimeEnv, resolveEthereumDaSubmitterPolicy} from '../../utils/ethereum-da-runtime.js'
 import {ETHEREUM_RPC_KEYS, proofCoordinatorRpcKeys, readEthereumRpcSecretStore, reconcileEthereumRpcSecrets} from '../../utils/ethereum-rpc-secrets.js'
 import {projectExistingAlbDirectory, projectSharedAlbValues, readExistingAlbSpec, suppressExistingAlbIngress, validateExistingAlb} from '../../utils/existing-alb.js'
-import {feeOracleLiveCapProblems} from '../../utils/fee-oracle-live-policy.js'
+import {feeOracleLiveCapProblems, feeOracleValuesEnv} from '../../utils/fee-oracle-live-policy.js'
 import {frontendDepositEnv, readFrontendDepositIdentity, reconcileFrontendConfig, reconcileFrontendProduction} from '../../utils/frontend-deposit-config.js'
 import { GenerationTransaction } from '../../utils/generation-transaction.js'
 import {ensureGenesisSequencerTransaction} from '../../utils/genesis-sequencer-transaction.js'
@@ -1175,8 +1175,6 @@ export function scrubL1InterfaceRetiredEnv(productionYaml: any): PrepChartChange
 export function scrubEthDaSubmitterRetiredEnv(productionYaml: any): PrepChartChange[] {
   return removeConfigMapEnvKeys(productionYaml, [...ETH_DA_SUBMITTER_RETIRED_ENV])
 }
-
-
 
 export function removeEnvArrayKeys(
   productionYaml: any,
@@ -2842,7 +2840,7 @@ export default class SetupPrepCharts extends Command {
           ensureNamedSecretRef(productionYaml, 'fee-oracle-secret-env', feeOracleChanges)
         }
 
-        const capProblems = feeOracleLiveCapProblems(productionYaml.configMaps.env.data)
+        const capProblems = feeOracleLiveCapProblems(feeOracleValuesEnv(productionYaml))
         if (capProblems.length > 0) this.error(capProblems.join('\n'))
 
         if (feeOracleChanges.length > 0) {

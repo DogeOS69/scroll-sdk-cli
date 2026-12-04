@@ -108,8 +108,11 @@ describe('current deployment preflight', () => {
     const prefix = 'DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__'
     const submitter = (data: Record<string, string>) => fs.writeFileSync(path.join(root, 'values/eth-da-submitter-production.yaml'), yaml.dump({configMaps: {env: {data: {DOGEOS_ETH_DA_SUBMITTER_BATCH__MAX_L2_GAS_PER_CHUNK: '15000000', ...data}}}}))
     submitter({[`${prefix}LAST_BATCH_INDEX`]: '4379', [`${prefix}STATE_ROOT`]: `0x${'9'.repeat(64)}`})
-    const blockers = inspectDeployment(options()).blockers.join(' ')
-    expect(blockers).to.include(`${prefix}STATE_ROOT`).and.to.include(`not ${prefix}ENDPOINT_BLOCK_HASH`)
+    const stateRoot = inspectDeployment(options()).blockers
+    expect(stateRoot).to.have.length(1)
+    expect(stateRoot[0]).to.include(`${prefix}STATE_ROOT`).and.to.include('endpointBlockHash')
+    submitter({[`${prefix}LAST_BATCH_INDEX`]: '4379'})
+    expect(inspectDeployment(options()).blockers.join(' ')).to.include(`not ${prefix}ENDPOINT_BLOCK_HASH`)
     submitter({[`${prefix}ENDPOINT_BLOCK_HASH`]: `0x${'3'.repeat(64)}`, [`${prefix}LAST_BATCH_INDEX`]: '4379'})
     expect(inspectDeployment(options()).blockers).to.deep.equal([])
   })

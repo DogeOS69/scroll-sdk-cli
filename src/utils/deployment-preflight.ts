@@ -9,7 +9,7 @@ import {assertGenesisSequencerAmount} from './bridge-constants.js'
 import {inspectContractOwner} from './contract-owner.js'
 import {resolveCubesignerPolicy} from './cubesigner-policy-receipts.js'
 import {ethDaCutoverEnvProblems} from './ethereum-da-runtime.js'
-import {feeOracleLiveCapProblems} from './fee-oracle-live-policy.js'
+import {feeOracleLiveCapProblems, feeOracleValuesEnv} from './fee-oracle-live-policy.js'
 import {inspectGenesisForkSchedule} from './native-reth-genesis.js'
 
 export interface DeploymentPreflight {
@@ -183,7 +183,7 @@ function inspectFeeOracleLiveCaps(file: string, result: DeploymentPreflight): vo
   if (!fs.existsSync(file)) return
   try {
     const values = yaml.load(fs.readFileSync(file, 'utf8')) as {configMaps?: {env?: {data?: Record<string, unknown>}}} | undefined
-    result.blockers.push(...feeOracleLiveCapProblems(values?.configMaps?.env?.data))
+    result.blockers.push(...feeOracleLiveCapProblems(feeOracleValuesEnv(values)))
   } catch {result.blockers.push('Cannot read valid YAML: values/fee-oracle-production.yaml; contents omitted')}
 }
 
@@ -233,8 +233,8 @@ export function inspectDeployment(options: {
   result.warnings.push(...forkSchedule.warnings)
   const values = yaml.load(fs.readFileSync(path.join(root, 'values/eth-da-submitter-production.yaml'), 'utf8')) as SubmitterValues
   // Core rejects the retired cutover state root and a cutover without its endpoint block hash at startup.
-  if (values.configMaps?.env?.data?.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__STATE_ROOT !== undefined) result.blockers.push('eth-da-submitter values still set DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__STATE_ROOT, which Core rejects; set ethereumDa.batch.cutover.endpointBlockHash and rerun prep-charts')
-  result.blockers.push(...ethDaCutoverEnvProblems(values))
+  if (values.configMaps?.env?.data?.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__STATE_ROOT === undefined) result.blockers.push(...ethDaCutoverEnvProblems(values))
+  else result.blockers.push('eth-da-submitter values still set DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__STATE_ROOT, which Core rejects; set ethereumDa.batch.cutover.endpointBlockHash and rerun prep-charts')
   const limit = values.configMaps?.env?.data?.DOGEOS_ETH_DA_SUBMITTER_BATCH__MAX_L2_GAS_PER_CHUNK
   // An omitted chart/env override is resolved by the current native default.
   const chunkGas = Number(limit ?? 20_000_000)

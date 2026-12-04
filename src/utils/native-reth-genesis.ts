@@ -88,8 +88,8 @@ export function inspectGenesisForkSchedule(config?: unknown): {errors: string[];
   const tsukiV2 = times.get('tsukiV2Time')
   if (tsukiV2 === undefined) {
     errors.push(times.has('tsukiTime')
-      ? 'L2 genesis config.tsukiV2Time is missing; Core v0.3.0-beta.10 refuses a genesis that sets tsukiTime without it. Regenerate the genesis with a contracts release whose template sets "tsukiV2Time": 0 (dogeos-v0.3.0-rc.12 or later)'
-      : 'L2 genesis config.tsukiV2Time is missing; the CLI requires it because Core v0.3.0-beta.10 admits only codec v12 (TsukiV2) batches to proving. Regenerate the genesis with a contracts release whose template sets "tsukiV2Time": 0 (dogeos-v0.3.0-rc.12 or later)')
+      ? 'L2 genesis config.tsukiV2Time is missing; Core v0.3.0-beta.10 refuses a genesis that sets tsukiTime without it. For a new chain, regenerate the genesis with a contracts release whose template sets "tsukiV2Time": 0 (dogeos-v0.3.0-rc.12 or later); for a running chain, do not regenerate it, add tsukiV2Time to the existing genesis config instead (at or after tsukiTime)'
+      : 'L2 genesis config.tsukiV2Time is missing; the CLI requires it because Core v0.3.0-beta.10 admits only codec v12 (TsukiV2) batches to proving. For a new chain, regenerate the genesis with a contracts release whose template sets "tsukiV2Time": 0 (dogeos-v0.3.0-rc.12 or later); for a running chain, do not regenerate it, add tsukiV2Time to the existing genesis config instead (at or after tsukiTime)')
   } else if (tsukiV2 !== 0n) {
     warnings.push(`L2 genesis config.tsukiV2Time is ${tsukiV2}, not 0. A fresh deployment activates TsukiV2 at genesis; a later time is only for a scheduled upgrade of an existing chain, and blocks before it are not proof-admitted`)
   }
