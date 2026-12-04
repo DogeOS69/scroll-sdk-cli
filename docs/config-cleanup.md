@@ -7,6 +7,16 @@ configuration fields and prompts.
 
 For the general command sequence, see [CLI setup order](setup-order.md).
 
+## Matching Core release
+
+The generated configuration targets Core `v0.3.0-beta.10` (`CORE_DOCKER_DEFAULT_TAG`).
+Older Core images reject it: beta.8 and beta.9 refuse the withdrawal-processor
+`[transitions]` section, and beta.8 also fails on a cutover that sets
+`endpoint_block_hash` (it still requires `state_root`) and refuses a genesis
+with `tsukiV2Time`. Move every Core service
+image to beta.10 together with this CLI; do not pin an individual service to an
+older Core tag.
+
 ## Matching contracts release
 
 The CLI defaults to `dogeos-v0.3.0-rc.12` in
@@ -36,6 +46,28 @@ and existing deployment values should be reviewed when upgrading. The original
 September cleanup was validated with commit
 `dd1747862ee11e5feab45ca76c462957fb0d8bfa`; those historical validation results do
 not certify the current default release.
+
+## Core v0.3.0-beta.10 inputs
+
+The CLI defaults Core service images to `v0.3.0-beta.10` and checks these
+inputs before they reach a service that would refuse them:
+
+- `ethereumDa.batch.cutover.stateRoot` was replaced by
+  `ethereumDa.batch.cutover.endpointBlockHash` (Core beta.9; the submitter's
+  `[batch.cutover]` section rejects unknown keys). The value is the block hash
+  of the last L2 block in batch `lastBatchIndex`, not that block's state root,
+  so the CLI refuses a spec or doge-config that still carries `stateRoot`
+  instead of copying it. `prep-charts` and `setup generate-from-spec` remove a
+  leftover `DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__STATE_ROOT` from existing
+  values and write `DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__ENDPOINT_BLOCK_HASH`
+  from the cutover input. Both, and `setup deployment-preflight`, refuse values
+  that set other `CUTOVER__*` keys without `ENDPOINT_BLOCK_HASH`.
+- `protocol_config.min_deposit_sats` in `.data/protocol_seed.toml` must be at
+  least 1,000,000 sat (`DUST_AMOUNT_SATS`, Core #1585). `setup bridge-init`
+  refuses a lower value before it writes the seed or builds the protocol
+  context. The default stays 100,000,000.
+- A live fee-oracle needs both spike caps, and the L2 genesis needs
+  `tsukiV2Time`; see [deployment preflight](deployment-preflight.md).
 
 ## Supported inputs
 

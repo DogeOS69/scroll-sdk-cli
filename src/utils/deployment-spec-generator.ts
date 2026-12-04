@@ -43,7 +43,7 @@ import {assertSeparateDaProofBuckets} from './artifact-bucket-validation.js'
 import {GENESIS_SEQUENCER_AMOUNT_SATS, coreHelperNetwork} from './bridge-constants.js'
 import {assertDeploymentSpecFields, validateDeploymentSpecFields} from './deployment-spec-fields.js'
 import {validateDstackControllerConfig} from './dstack-controller-values.js'
-import {ETHEREUM_DA_RUNTIME_FIELDS, ethereumDaMainnetPolicyErrors, resolveEthereumDaSubmitterPolicy} from './ethereum-da-runtime.js'
+import {ETHEREUM_DA_RUNTIME_FIELDS, RETIRED_CUTOVER_STATE_ROOT_MESSAGE, ethereumDaMainnetPolicyErrors, resolveEthereumDaSubmitterPolicy} from './ethereum-da-runtime.js'
 import {feeVaultRecipientHash} from './fee-vault-recipient.js'
 import {stripRetiredServiceConfig} from './retired-services.js'
 import {DOGECOIN_MAINNET_BLOB_ARCHIVE_REQUIRED, buildS3PublicBaseUrl, s3ArchivePublicBaseUrlFindings} from './s3-archive.js'
@@ -1038,7 +1038,11 @@ export function validateDeploymentSpec(rawSpec: DeploymentSpec): ValidationResul
       validateRequiredNonNegativeSafeInteger('ethereumDa.batch.cutover.nextWithdrawIndex', cutover.nextWithdrawIndex)
       validateRequiredBytes32Hex('ethereumDa.batch.cutover.lastBatchHash', cutover.lastBatchHash)
       validateRequiredBytes32Hex('ethereumDa.batch.cutover.relayedDepositQueueHash', cutover.relayedDepositQueueHash)
-      validateRequiredBytes32Hex('ethereumDa.batch.cutover.stateRoot', cutover.stateRoot)
+      validateRequiredBytes32Hex('ethereumDa.batch.cutover.endpointBlockHash', cutover.endpointBlockHash)
+      if (cutover.stateRoot !== undefined) {
+        pushInvalidEthereumDaConfigError('ethereumDa.batch.cutover.stateRoot', `ethereumDa.batch.cutover.stateRoot ${RETIRED_CUTOVER_STATE_ROOT_MESSAGE}`)
+      }
+
       validateRequiredBytes32Hex('ethereumDa.batch.cutover.withdrawRoot', cutover.withdrawRoot)
     }
   }
@@ -1401,11 +1405,12 @@ export function validateDeploymentSpec(rawSpec: DeploymentSpec): ValidationResul
 
         // Validate tag format (should not contain spaces or invalid characters)
         if (imageConfig.tag && !hasEnvRef(imageConfig.tag)) {
-          const tagPattern = /^[\w.-]+$/
+          // A tag may carry a digest pin (`v1.2.3@sha256:<64 hex>`), as the SDK examples do.
+          const tagPattern = /^[\w.-]+(?:@sha256:[\da-f]{64})?$/
           if (!tagPattern.test(imageConfig.tag)) {
             errors.push({
               code: 'E006_INVALID_IMAGE_CONFIG',
-              message: `Invalid image tag format: ${imageConfig.tag}. Tags should contain only alphanumeric characters, dots, underscores, and hyphens`,
+              message: `Invalid image tag format: ${imageConfig.tag}. Tags should contain only alphanumeric characters, dots, underscores, and hyphens, optionally followed by @sha256:<64 hex digest>`,
               path: `images.services.${serviceName}.tag`
             })
           }

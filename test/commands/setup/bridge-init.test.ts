@@ -82,6 +82,40 @@ describe('opening custody funding invariant', () => {
   })
 })
 
+describe('setup bridge-init genesis extraction', () => {
+  const extract = (config: Record<string, number>) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-init-genesis-'))
+    const cwd = process.cwd()
+    try {
+      fs.mkdirSync(path.join(root, 'values'))
+      fs.writeFileSync(path.join(root, 'values/genesis.yaml'), `scrollConfig: '${JSON.stringify({alloc: {}, config})}'\n`)
+      const command = Object.create(BridgeInitCommand.prototype)
+      command.jsonCtx = {addWarning() {}, error(_code: string, message: string) {throw new Error(message)}, info() {}}
+      process.chdir(root)
+      let failure: unknown
+      try {command.copyGenesisYamlToData(path.join(root, '.data'))} catch (error) {failure = error}
+      return {failure, written: fs.existsSync(path.join(root, '.data/genesis.json'))}
+    } finally {
+      process.chdir(cwd)
+      fs.rmSync(root, {force: true, recursive: true})
+    }
+  }
+
+  const forks = {chainId: 1, euclidV2Time: 0, feynmanTime: 0, galileoTime: 0, galileoV2Time: 0, tsukiTime: 0}
+
+  it('refuses a genesis without tsukiV2Time before writing .data/genesis.json', () => {
+    const {failure, written} = extract(forks)
+    expect(String(failure)).to.include('unsupported hardfork schedule').and.to.include('tsukiV2Time')
+    expect(written).to.equal(false)
+  })
+
+  it('extracts a TsukiV2 genesis', () => {
+    const {failure, written} = extract({...forks, tsukiV2Time: 0})
+    expect(failure).to.equal(undefined)
+    expect(written).to.equal(true)
+  })
+})
+
 describe('setup bridge-init explicit Kubernetes context', () => {
   it('offers a context flag with KUBE_CONTEXT environment fallback', () => {
     expect(BridgeInitCommand.flags['kube-context'].env).to.equal('KUBE_CONTEXT')
@@ -339,6 +373,15 @@ describe('setup bridge-init protocol seed generation', () => {
     }
   })
 
+  it('refuses a min_deposit_sats below the core dust floor and keeps one at or above it', () => {
+    for (const bad of [0, 100_000, 999_999, 1_500_000.5, '100000000']) {
+      expect(build({min_deposit_sats: bad})).to.throw('protocol_config.min_deposit_sats must be an integer >= 1000000 sat (DUST_AMOUNT_SATS')
+    }
+
+    expect(build({min_deposit_sats: 1_000_000})().protocol_config_seed.protocol_config.min_deposit_sats).to.equal(1_000_000)
+    expect(build({})().protocol_config_seed.protocol_config.min_deposit_sats).to.equal(100_000_000)
+  })
+
   const update = (protocolConfig: Record<string, unknown>) => updateEthereumDaProtocolSeedConfig(
     {configToml, contractsConfig, existingProtocolSeedConfig: {protocol_config_seed: {protocol_config: protocolConfig}}, network: 'testnet'},
     helpers
@@ -367,7 +410,7 @@ describe('setup bridge-init protocol seed generation', () => {
               },
               key_rotation_min_grace_blocks: 12,
               key_rotation_min_grace_wf_txs: 300,
-              min_deposit_sats: 34_567,
+              min_deposit_sats: 2_500_000,
             },
           },
         },
@@ -378,7 +421,7 @@ describe('setup bridge-init protocol seed generation', () => {
 
     expect(result.protocol_config_seed.protocol_config.key_rotation_min_grace_blocks).to.equal(12)
     expect(result.protocol_config_seed.protocol_config).not.to.have.property('key_rotation_min_grace_wf_txs')
-    expect(result.protocol_config_seed.protocol_config.min_deposit_sats).to.equal(34_567)
+    expect(result.protocol_config_seed.protocol_config.min_deposit_sats).to.equal(2_500_000)
     expect(
       result.protocol_config_seed.protocol_config.deposit_queue_transform.message_queue_gas_limit
     ).to.equal(250_000)

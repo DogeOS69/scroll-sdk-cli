@@ -175,11 +175,23 @@ describe('rpc export-network', () => {
     expect(fs.readFileSync(composePath, 'utf8')).to.equal(expected)
   })
 
+  it('keeps a tag that carries a digest pin', () => {
+    const composePath = path.join(root, 'testnet/docker-compose.yml')
+    fs.writeFileSync(composePath, ['services:', '  l1-interface:', '    image: old/l1:placeholder', '  l2reth-node:', '    image: old/rollup:placeholder', ''].join('\n'))
+    const source = path.join(values, 'l2-reth-rpc-production.yaml')
+    const reth = yaml.load(fs.readFileSync(source, 'utf8')) as Record<string, unknown>
+    const pinned = `tsuki-v0.14.3@sha256:${'b'.repeat(64)}`
+    reth.image = {repository: 'example.invalid/rollup', tag: pinned}
+    writeYaml(source, reth)
+    run()
+    expect(fs.readFileSync(composePath, 'utf8')).to.include(`"example.invalid/rollup:${pinned}"`)
+  })
+
   it('rejects missing or invalid source image versions before writing any output', () => {
     const files = run()
     const before = files.map(file => fs.readFileSync(file, 'utf8'))
     const source = path.join(values, 'l1-interface-production.yaml')
-    for (const image of [{repository: 'example.invalid/l1'}, {digest: 'invalid', repository: 'example.invalid/l1'}, {repository: 'example.invalid/l1', tag: `\${IMAGE_TAG}`}]) {
+    for (const image of [{repository: 'example.invalid/l1'}, {digest: 'invalid', repository: 'example.invalid/l1'}, {repository: 'example.invalid/l1', tag: `\${IMAGE_TAG}`}, {repository: 'example.invalid/l1', tag: `v8@sha256:${'a'.repeat(12)}`}]) {
       writeYaml(source, {configMaps: {env: {data: env}}, image})
       expect(run).to.throw('l1-interface-production.yaml: image.')
       expect(files.map(file => fs.readFileSync(file, 'utf8'))).to.deep.equal(before)

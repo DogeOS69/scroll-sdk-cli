@@ -27,6 +27,7 @@ import PrepCharts, {
   buildWithdrawalBlobSourcePrepEnv,
   ensureConfigMapFileMount,
   ensureCubesignerPolicyKeyBinding,
+  ethDaCutoverEnvProblems,
   getEthereumDaS3PublicBaseUrl,
   getEthereumDaS3PublicBlobUrl,
   getL2RethRpcIngressConfigKey,
@@ -43,6 +44,7 @@ import PrepCharts, {
   removeRetiredCubesignerInstanceValues,
   resolveRethP2PNetworkId,
   restoreRethExtraArgs,
+  scrubEthDaSubmitterRetiredEnv,
   scrubFeeOracleLegacyValues,
   scrubL1InterfaceRetiredEnv,
   scrubWithdrawalLegacyProofEnv,
@@ -63,12 +65,12 @@ const importedOriginals = ROTATION.current.signers.map((signer, index) => ({id: 
 const importedConfig = {attestationSigner: {activeSignerIds: importedOriginals.map(signer => signer.id), external: importedOriginals, mode: 'external' as const, threshold: 2}, network: 'mainnet' as const}
 
 const VALID_PREP_CUTOVER = {
+  endpointBlockHash: '0x3333333333333333333333333333333333333333333333333333333333333333',
   lastBatchHash: '0x1111111111111111111111111111111111111111111111111111111111111111',
   lastBatchIndex: 4379,
   nextRelayedDepositIndex: 24_922,
   nextWithdrawIndex: 13_047,
   relayedDepositQueueHash: '0x2222222222222222222222222222222222222222222222222222222222222222',
-  stateRoot: '0x3333333333333333333333333333333333333333333333333333333333333333',
   withdrawRoot: '0x4444444444444444444444444444444444444444444444444444444444444444',
 }
 
@@ -804,12 +806,12 @@ describe('setup prep-charts eth-da-submitter updates', () => {
       batch: {
         compression: 'none',
         cutover: {
+          endpointBlockHash: '0x3333333333333333333333333333333333333333333333333333333333333333',
           lastBatchHash: '0x1111111111111111111111111111111111111111111111111111111111111111',
           lastBatchIndex: 4379,
           nextRelayedDepositIndex: 24_922,
           nextWithdrawIndex: 13_047,
           relayedDepositQueueHash: '0x2222222222222222222222222222222222222222222222222222222222222222',
-          stateRoot: '0x3333333333333333333333333333333333333333333333333333333333333333',
           withdrawRoot: '0x4444444444444444444444444444444444444444444444444444444444444444',
         },
         maxL2GasPerChunk: 30_000_000,
@@ -824,6 +826,8 @@ describe('setup prep-charts eth-da-submitter updates', () => {
     expect(env).not.to.have.property('DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_BATCH_HASH')
     expect(env).not.to.have.property('DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_WITHDRAW_ROOT')
     expect(env.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__LAST_BATCH_INDEX).to.equal('4379')
+    expect(env.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__ENDPOINT_BLOCK_HASH).to.equal('0x3333333333333333333333333333333333333333333333333333333333333333')
+    expect(env).not.to.have.property('DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__STATE_ROOT')
     expect(env.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__WITHDRAW_ROOT).to.equal('0x4444444444444444444444444444444444444444444444444444444444444444')
     expect(env).not.to.have.property('DOGEOS_ETH_DA_SUBMITTER_BATCH__INITIAL_BATCH_SIDECAR_JSON')
     expect(env).not.to.have.property('DOGEOS_ETH_DA_SUBMITTER_BATCH__MAX_BLOCKS_PER_CHUNK')
@@ -887,6 +891,40 @@ describe('setup prep-charts eth-da-submitter updates', () => {
       batch: { cutover: VALID_PREP_CUTOVER },
       l2StartBlockNumber: 0,
     })).not.to.throw()
+  })
+
+  it('scrubs a leftover cutover state root env from existing values', () => {
+    const values: any = {configMaps: {env: {data: {
+      DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__LAST_BATCH_INDEX: '4379',
+      DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__STATE_ROOT: '0x3333333333333333333333333333333333333333333333333333333333333333',
+      DOGEOS_ETH_DA_SUBMITTER_BATCH__MIN_CODEC_VERSION: '10',
+    }}}}
+    const changes = scrubEthDaSubmitterRetiredEnv(values)
+    expect(changes.map(change => change.key)).to.have.members([
+      'configMaps.env.data.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__STATE_ROOT',
+      'configMaps.env.data.DOGEOS_ETH_DA_SUBMITTER_BATCH__MIN_CODEC_VERSION',
+    ])
+    expect(values.configMaps.env.data).to.deep.equal({DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__LAST_BATCH_INDEX: '4379'})
+    expect(scrubEthDaSubmitterRetiredEnv(values)).to.deep.equal([])
+    const [problem] = ethDaCutoverEnvProblems(values)
+    expect(problem).to.include('CUTOVER__ENDPOINT_BLOCK_HASH').and.to.include('CUTOVER__LAST_BATCH_INDEX')
+    values.configMaps.env.data.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__ENDPOINT_BLOCK_HASH = `0x${'4'.repeat(64)}`
+    expect(ethDaCutoverEnvProblems(values)).to.deep.equal([])
+    expect(ethDaCutoverEnvProblems({configMaps: {env: {data: {DOGEOS_ETH_DA_SUBMITTER_BATCH__MAX_L2_GAS_PER_CHUNK: '1'}}}})).to.deep.equal([])
+    // Cutover keys in the container env list count too.
+    expect(ethDaCutoverEnvProblems({env: [{name: 'DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__LAST_BATCH_INDEX', value: '4379'}]})).to.have.length(1)
+  })
+
+  it('refuses the retired cutover stateRoot and names its replacement', () => {
+    const {endpointBlockHash, ...withoutEndpoint} = VALID_PREP_CUTOVER
+    expect(() => validateDogeConfigEthereumDaForPrep({
+      batch: {cutover: {...withoutEndpoint, stateRoot: endpointBlockHash} as any},
+      l2StartBlockNumber: 0,
+    })).to.throw(/ethereumDa\.batch\.cutover\.stateRoot: was replaced by ethereumDa\.batch\.cutover\.endpointBlockHash.*block hash/)
+    expect(() => validateDogeConfigEthereumDaForPrep({
+      batch: {cutover: {...VALID_PREP_CUTOVER, stateRoot: endpointBlockHash} as any},
+      l2StartBlockNumber: 0,
+    })).to.throw(/cutover\.stateRoot/)
   })
 
   it('requires the S3 blob archive for Dogecoin mainnet doge-config only', () => {

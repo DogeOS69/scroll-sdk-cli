@@ -290,7 +290,7 @@ describe('spec intent through configuration and values projection', () => {
   it('keeps other core image defaults while requiring an explicit WP image', () => {
     const spec = fixture()
     for (const service of ['l1-interface', 'tso-service', 'cubesigner-signer', 'fee-oracle', 'eth-da-submitter']) {
-      expect(parseValues(spec, service).image.tag, service).to.equal('v0.3.0-beta.8')
+      expect(parseValues(spec, service).image.tag, service).to.equal('v0.3.0-beta.10')
     }
 
     spec.images = {services: {withdrawalProcessor: {tag: 'operator-selected'}}}

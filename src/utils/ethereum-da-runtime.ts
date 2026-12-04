@@ -15,6 +15,49 @@ export interface EthereumDaRuntimeConfig {
   submitterDbPath?: string
 }
 
+/**
+ * Core beta.9 renamed `batch.cutover.state_root` to `endpoint_block_hash` and rejects the old
+ * key. The value changed meaning too, so a stale state root is never copied across.
+ */
+export const RETIRED_CUTOVER_STATE_ROOT_MESSAGE = 'was replaced by ethereumDa.batch.cutover.endpointBlockHash (dogeos-core v0.3.0-beta.9). '
+  + 'Set endpointBlockHash to the block hash of the last L2 block in batch lastBatchIndex, not that block\'s state root, and remove stateRoot'
+
+/** eth-da-submitter env keys current Core no longer accepts; values files are scrubbed of them. */
+export const ETH_DA_SUBMITTER_RETIRED_ENV = [
+  'DOGEOS_ETH_DA_SUBMITTER_ETHEREUM__ETH_CHAIN_ID',
+  'DOGEOS_ETH_DA_SUBMITTER_ETHEREUM__L2_CHAIN_ID',
+  'DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_BATCH_HASH',
+  'DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_STATE_ROOT',
+  'DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_WITHDRAW_ROOT',
+  'DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_NEXT_WITHDRAW_INDEX',
+  'DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_NEXT_RELAYED_DEPOSIT_INDEX',
+  'DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_RELAYED_DEPOSIT_QUEUE_HASH',
+  'DOGEOS_ETH_DA_SUBMITTER_BATCH__MIN_CODEC_VERSION',
+  // Core beta.9 renamed batch.cutover.state_root to endpoint_block_hash and rejects
+  // the old key. The value changed meaning, so it is removed, not carried over.
+  'DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__STATE_ROOT',
+] as const
+
+/**
+ * A cutover is all or nothing in Core: once any `batch.cutover` key is present, `endpoint_block_hash`
+ * is required. A values file that sets the other `CUTOVER__*` keys by hand, with the retired
+ * `STATE_ROOT` now removed, would otherwise start a submitter that fails on a missing field.
+ */
+export function ethDaCutoverEnvProblems(productionYaml: any): string[] {
+  // The ConfigMap env, overridden by the container env list, which Kubernetes applies last.
+  const data: Record<string, unknown> = {...productionYaml?.configMaps?.env?.data}
+  if (Array.isArray(productionYaml?.env)) {
+    for (const entry of productionYaml.env) if (entry && typeof entry.name === 'string' && entry.value !== undefined) data[entry.name] = entry.value
+  }
+
+  const prefix = 'DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__'
+  const endpoint = `${prefix}ENDPOINT_BLOCK_HASH`
+  const set = (key: string) => data[key] !== undefined && data[key] !== null && String(data[key]).trim() !== ''
+  const present = Object.keys(data).filter(key => key.startsWith(prefix) && set(key))
+  if (present.length === 0 || set(endpoint)) return []
+  return [`eth-da-submitter values set ${present.join(', ')} but not ${endpoint}. Core requires it for a cutover (it replaced the retired CUTOVER__STATE_ROOT): set it to the block hash of the last L2 block in the last batch, preferably through ethereumDa.batch.cutover.endpointBlockHash, or remove the cutover keys for a genesis deployment.`]
+}
+
 export const ETHEREUM_DA_RUNTIME_FIELDS = [
   'confirmationDepth', 'confirmerPollIntervalMs', 'fetchLimit', 'finalizationDepth',
   'l2Confirmations', 'l2RpcUrl', 'lifecycleDbPath', 'maxBlobBaseFeeWei',

@@ -3,6 +3,7 @@ import * as yaml from 'js-yaml'
 import * as fs from 'node:fs'
 
 import {GENESIS_PREDEPLOYS, L2_MESSAGE_QUEUE_RUNTIME} from '../constants/deployment.js'
+import {inspectGenesisForkSchedule} from './native-reth-genesis.js'
 
 // These addresses are hard-coded in Reth and its execution witnesses.
 const requiredPredeploys = {
@@ -39,4 +40,29 @@ export function validateGenesisPredeploys(file: string): void {
   if ((queueCode.length - 2) / 2 !== L2_MESSAGE_QUEUE_RUNTIME.length || keccak256(queueCode.toLowerCase()) !== L2_MESSAGE_QUEUE_RUNTIME.keccak256) {
     throw new Error(`Generated genesis has an unexpected L2_MESSAGE_QUEUE runtime at ${GENESIS_PREDEPLOYS.L2_MESSAGE_QUEUE}; current core needs the hash-chain withdrawal queue from scroll-contracts dogeos-v0.3.0-rc.11 or later. Regenerate with the default contracts image or source.`)
   }
+}
+
+/**
+ * Refuse a generated genesis whose hardfork schedule Core or the CLI would refuse (for example a
+ * contracts generator older than rc.12, whose template has no tsukiV2Time), before its block hash
+ * is committed into the protocol context. Returns warnings for a scheduled (non-zero) TsukiV2.
+ */
+export function validateGenesisForkSchedule(config: unknown, source: string): string[] {
+  const {errors, warnings} = inspectGenesisForkSchedule(config)
+  if (errors.length > 0) throw new Error(`${source} has an unsupported hardfork schedule: ${errors.join('; ')}`)
+  return warnings
+}
+
+/** Read genesis.yaml's scrollConfig and apply {@link validateGenesisForkSchedule}. */
+export function validateGenesisForkScheduleFile(file: string): string[] {
+  let config: unknown
+  try {
+    const document = yaml.load(fs.readFileSync(file, 'utf8')) as {scrollConfig?: {config?: unknown} | string}
+    const genesis = typeof document?.scrollConfig === 'string' ? JSON.parse(document.scrollConfig) : document?.scrollConfig
+    config = genesis?.config
+  } catch {
+    throw new Error('Generated genesis.yaml must contain scrollConfig with a valid genesis config')
+  }
+
+  return validateGenesisForkSchedule(config, 'Generated genesis')
 }

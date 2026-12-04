@@ -5,9 +5,16 @@ For resumable orchestration of the full preparation sequence, see
 
 
 DeploymentSpec generation and `setup prep-charts` share the following inputs.
-The core service image fallback is `v0.3.0-beta.8`; explicit image overrides
+The core service image fallback is `v0.3.0-beta.10`; explicit image overrides
 remain authoritative. Contracts use `dogeos-v0.3.0-rc.12`. Reth is independently
-released and defaults to `v0.3.0-beta.2`; it does not inherit the Core tag.
+released and does not inherit the Core tag. It defaults to
+`dogeos69/rollup-node:tsuki-v0.14.3@sha256:83fc65bf2457732522e18395b25dcf3b53e5d80b6963af3a6ded9b1f41c1a961`,
+the TsukiV2 (codec v12) image that Core `v0.3.0-beta.10` pins for its e2e
+harness. Core qualifies that image as a harness process/mock image only: real
+proving needs a separately qualified rollup-node image. Select it with
+`images.services.l2Sequencer`, `images.services.l2Rpc` and
+`images.services.l2Bootnode`. The previous default, `v0.3.0-beta.2`, predates
+TsukiV2.
 
 ## Frontend live deposit destination
 

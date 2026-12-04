@@ -11,7 +11,7 @@ import type {Invoke} from './preparation-runner.js'
 import {CONTRACTS_DOCKER_DEFAULT_TAG} from '../constants/docker.js'
 import {writeConfigs} from './config-writer.js'
 import {inspectContractOwner} from './contract-owner.js'
-import {normalizeNativeRethGenesis} from './native-reth-genesis.js'
+import {inspectGenesisForkSchedule, normalizeNativeRethGenesis} from './native-reth-genesis.js'
 import {resolveEnvValue} from './non-interactive.js'
 import {digest, localPath, privateWrite, writeJson} from './preparation-io.js'
 
@@ -56,6 +56,8 @@ export async function prepareLocalGenesis(root: string, spec: DeploymentSpec, in
   let genesis = typeof document.scrollConfig === 'string' ? JSON.parse(document.scrollConfig) : document.scrollConfig
   if (!genesis || typeof genesis !== 'object' || !genesis.alloc || genesis.config?.chainId !== spec.network.l2ChainId) throw new Error('Genesis generator returned invalid genesis or the wrong chain ID')
   genesis = normalizeNativeRethGenesis(genesis)
+  const forkSchedule = inspectGenesisForkSchedule(genesis.config)
+  if (forkSchedule.errors.length > 0) throw new Error(`Genesis generator returned an unsupported hardfork schedule: ${forkSchedule.errors.join('; ')}`)
   document.scrollConfig = typeof document.scrollConfig === 'string' ? JSON.stringify(genesis, null, 2) : genesis
   wrapped = yaml.dump(document, {lineWidth: -1, noRefs: true})
   for (const file of ['genesis.yaml', 'values/genesis.yaml']) privateWrite(localPath(root, file), wrapped)

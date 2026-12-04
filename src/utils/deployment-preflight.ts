@@ -8,6 +8,9 @@ import type {DogeConfig} from '../types/doge-config.js'
 import {assertGenesisSequencerAmount} from './bridge-constants.js'
 import {inspectContractOwner} from './contract-owner.js'
 import {resolveCubesignerPolicy} from './cubesigner-policy-receipts.js'
+import {ethDaCutoverEnvProblems} from './ethereum-da-runtime.js'
+import {feeOracleLiveCapProblems, feeOracleValuesEnv} from './fee-oracle-live-policy.js'
+import {inspectGenesisForkSchedule} from './native-reth-genesis.js'
 
 export interface DeploymentPreflight {
   blockers: string[]
@@ -175,6 +178,15 @@ function inspectWithdrawalLimits(root: string, values: SubmitterValues, wp: toml
   inspectWpWithdrawalWarnCount(wp, withdrawalLimit, result)
 }
 
+/** A live fee-oracle without both spike caps does not start (Core #1735). */
+function inspectFeeOracleLiveCaps(file: string, result: DeploymentPreflight): void {
+  if (!fs.existsSync(file)) return
+  try {
+    const values = yaml.load(fs.readFileSync(file, 'utf8')) as {configMaps?: {env?: {data?: Record<string, unknown>}}} | undefined
+    result.blockers.push(...feeOracleLiveCapProblems(feeOracleValuesEnv(values)))
+  } catch {result.blockers.push('Cannot read valid YAML: values/fee-oracle-production.yaml; contents omitted')}
+}
+
 /** Read-only checks for the currently supported configuration and deployment. */
 export function inspectDeployment(options: {
   deploymentDir: string; dogeConfig?: string; requireDstack?: boolean
@@ -215,8 +227,14 @@ export function inspectDeployment(options: {
   const inbox = da?.inbox_worker as toml.JsonMap | undefined
   if (inbox && (!Array.isArray(inbox.expected_batchers) || inbox.expected_batchers.length === 0)) result.blockers.push('WP ethereum_da.inbox_worker.expected_batchers must be nonempty, even when disabled; regenerate from the submitter signer via prep-charts')
 
-  const genesis = JSON.parse(fs.readFileSync(path.join(root, '.data/genesis.json'), 'utf8')) as {gasLimit?: number | string}
+  const genesis = JSON.parse(fs.readFileSync(path.join(root, '.data/genesis.json'), 'utf8')) as {config?: unknown; gasLimit?: number | string}
+  const forkSchedule = inspectGenesisForkSchedule(genesis.config)
+  result.blockers.push(...forkSchedule.errors)
+  result.warnings.push(...forkSchedule.warnings)
   const values = yaml.load(fs.readFileSync(path.join(root, 'values/eth-da-submitter-production.yaml'), 'utf8')) as SubmitterValues
+  // Core rejects the retired cutover state root and a cutover without its endpoint block hash at startup.
+  if (values.configMaps?.env?.data?.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__STATE_ROOT === undefined) result.blockers.push(...ethDaCutoverEnvProblems(values))
+  else result.blockers.push('eth-da-submitter values still set DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__STATE_ROOT, which Core rejects; set ethereumDa.batch.cutover.endpointBlockHash and rerun prep-charts')
   const limit = values.configMaps?.env?.data?.DOGEOS_ETH_DA_SUBMITTER_BATCH__MAX_L2_GAS_PER_CHUNK
   // An omitted chart/env override is resolved by the current native default.
   const chunkGas = Number(limit ?? 20_000_000)
@@ -224,6 +242,7 @@ export function inspectDeployment(options: {
   if (!Number.isSafeInteger(blockGas) || blockGas <= 0 || !Number.isSafeInteger(chunkGas) || chunkGas <= blockGas) result.blockers.push('eth-da-submitter max_l2_gas_per_chunk must be strictly greater than the genesis gasLimit; set a valid explicit limit')
 
   inspectWithdrawalLimits(root, values, wp, result)
+  inspectFeeOracleLiveCaps(path.join(root, 'values/fee-oracle-production.yaml'), result)
   inspectRethRpcNamespaces(path.join(root, 'values'), result)
 
   result.dstack.configured = Boolean(config.dstackController && config.dstackController.enabled !== false)

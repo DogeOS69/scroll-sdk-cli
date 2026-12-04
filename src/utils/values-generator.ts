@@ -26,7 +26,7 @@ import {
   L1_INTERFACE_RPC_ENDPOINT,
   L2_RPC_ENDPOINT,
 } from '../config/constants.js'
-import {CONTRACTS_DEPLOYMENT_BATCH_SIZE, CORE_DOCKER_DEFAULT_TAG, GENESIS_PREDEPLOYS, L2_BLOCK_TIME_MS, L2_GENESIS_GAS_LIMIT, L2_PAYLOAD_BUILDING_DURATION_MS, L2_TX_FEE_VAULT} from '../constants/deployment.js'
+import {CONTRACTS_DEPLOYMENT_BATCH_SIZE, CORE_DOCKER_DEFAULT_TAG, GENESIS_PREDEPLOYS, L2_BLOCK_TIME_MS, L2_GENESIS_GAS_LIMIT, L2_PAYLOAD_BUILDING_DURATION_MS, L2_TX_FEE_VAULT, ROLLUP_NODE_DEFAULT_TAG} from '../constants/deployment.js'
 import {CONTRACTS_DOCKER_DEFAULT_TAG, DOCKER_REPOSITORY} from '../constants/docker.js'
 import {HISTORY_API, HISTORY_SERVICE, HISTORY_VALUES, frontendHistoryEnv, historyChainConfig, historyConfig, validateBridgeHistory} from './bridge-history.js'
 import {contractsDeploymentGasPrice} from './contracts-deployment-gas.js'
@@ -243,12 +243,12 @@ function buildEthDaSubmitterBatchEnv(spec: DeploymentSpec): Record<string, strin
   addStringEnvIfDefined(env, 'DOGEOS_ETH_DA_SUBMITTER_BATCH__MAX_UNCOMPRESSED_BATCH_BYTES_SIZE', batch.maxUncompressedBatchBytesSize)
 
   if (cutover) {
+    env.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__ENDPOINT_BLOCK_HASH = cutover.endpointBlockHash
     env.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__LAST_BATCH_HASH = cutover.lastBatchHash
     env.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__LAST_BATCH_INDEX = String(cutover.lastBatchIndex)
     env.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__NEXT_RELAYED_DEPOSIT_INDEX = String(cutover.nextRelayedDepositIndex)
     env.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__NEXT_WITHDRAW_INDEX = String(cutover.nextWithdrawIndex)
     env.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__RELAYED_DEPOSIT_QUEUE_HASH = cutover.relayedDepositQueueHash
-    env.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__STATE_ROOT = cutover.stateRoot
     env.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__WITHDRAW_ROOT = cutover.withdrawRoot
   }
 
@@ -436,10 +436,15 @@ function generateL2RethValues(spec: DeploymentSpec, role: 'bootnode' | 'rpc' | '
   const serviceKey = {bootnode: 'l2Bootnode', rpc: 'l2Rpc', sequencer: 'l2Sequencer'} as const
   const image = resolveImage(spec, serviceKey[role], {
     repository: 'dogeos69/rollup-node',
-    tag: 'v0.3.0-beta.2',
+    tag: ROLLUP_NODE_DEFAULT_TAG,
   })
   if (/(?:^|\/)l2geth$/.test(image.repository)) {
     throw new Error(`images.services.${serviceKey[role]} must reference a Reth image; l2geth is retired`)
+  }
+
+  // Spec examples leave the Reth release as a placeholder where no default is qualified (mainnet).
+  if (/todo|replace_with/i.test(image.tag)) {
+    throw new Error(`images.services.${serviceKey[role]}.tag is still the placeholder ${image.tag}; select a qualified rollup-node release`)
   }
 
   const sequencer = role === 'sequencer'

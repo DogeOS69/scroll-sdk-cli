@@ -12,10 +12,11 @@ import * as path from 'node:path'
 
 import { getSetupDefaultsPath } from '../../config/constants.js'
 import {KEY_ROTATION_MAX_GRACE_BLOCKS, KEY_ROTATION_MIN_GRACE_BLOCKS, PROTOCOL_VERSION} from '../../constants/deployment.js'
-import {MAX_RECOVERY_DELAY_BLOCKS, MIN_RECOVERY_DELAY_BLOCKS, assertGenesisSequencerAmount, assertOpeningBridgeFunding, coreHelperNetwork, recoveryTimelockBounds} from '../../utils/bridge-constants.js'
+import {MAX_RECOVERY_DELAY_BLOCKS, MIN_RECOVERY_DELAY_BLOCKS, assertGenesisSequencerAmount, assertMinDepositSats, assertOpeningBridgeFunding, coreHelperNetwork, recoveryTimelockBounds} from '../../utils/bridge-constants.js'
 import { hasEnvRef, resolveInlineEnvRefs } from '../../utils/deployment-spec-generator.js'
 import { loadDogeNetworkFromDogeConfig } from '../../utils/doge-config.js'
 import {resolveEthereumRpc} from '../../utils/ethereum-rpc-secrets.js'
+import {validateGenesisForkSchedule} from '../../utils/genesis-predeploys.js'
 import {ensureGenesisSequencerTransaction} from '../../utils/genesis-sequencer-transaction.js'
 import { CliExitError, JsonOutputContext } from '../../utils/json-output.js'
 import {assertHelperFundingImage, bindManagedHelperWallets} from '../../utils/preparation-helper.js'
@@ -248,6 +249,7 @@ export function buildEthereumDaProtocolSeedConfig(
   protocolConfig.eth_chain_id = ethChainId
   normalizeMinGrace(protocolConfig)
   protocolConfig.min_deposit_sats ??= 100_000_000
+  assertMinDepositSats(protocolConfig.min_deposit_sats)
   protocolConfig.deposit_queue_transform ??= {}
   protocolConfig.deposit_queue_transform.l1_scroll_messenger_address = helpers.getContractAddress(
     inputs.contractsConfig,
@@ -789,6 +791,14 @@ export class BridgeInitCommand extends Command {
         )
       }
 
+      let forkWarnings: string[] = []
+      try {
+        forkWarnings = validateGenesisForkSchedule(genesisJson?.config, 'values/genesis.yaml')
+      } catch (error) {
+        this.jsonCtx.error('E602_INVALID_GENESIS_CONFIG', error instanceof Error ? error.message : String(error), 'CONFIGURATION', true, { path: genesisYamlPath })
+      }
+
+      for (const warning of forkWarnings) this.jsonCtx.addWarning(warning)
       fs.mkdirSync(dataDir, { recursive: true })
       fs.writeFileSync(genesisJsonPath, JSON.stringify(genesisJson, null, 2))
       this.jsonCtx.info(`Extracted values/genesis.yaml scrollConfig to ${genesisJsonPath}`)

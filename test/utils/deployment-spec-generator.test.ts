@@ -188,12 +188,12 @@ function createProofTopology(
 
 function createValidEthereumDaCutover(): NonNullable<NonNullable<NonNullable<DeploymentSpec['ethereumDa']>['batch']>['cutover']> {
   return {
+    endpointBlockHash: '0x3333333333333333333333333333333333333333333333333333333333333333',
     lastBatchHash: '0x1111111111111111111111111111111111111111111111111111111111111111',
     lastBatchIndex: 4379,
     nextRelayedDepositIndex: 24_922,
     nextWithdrawIndex: 13_047,
     relayedDepositQueueHash: '0x2222222222222222222222222222222222222222222222222222222222222222',
-    stateRoot: '0x3333333333333333333333333333333333333333333333333333333333333333',
     withdrawRoot: '0x4444444444444444444444444444444444444444444444444444444444444444',
   };
 }
@@ -721,12 +721,12 @@ describe('deployment-spec-generator', () => {
       spec.ethereumDa!.l2StartBlockNumber = 0;
       spec.ethereumDa!.batch = {
         cutover: {
+          endpointBlockHash: '0x3333333333333333333333333333333333333333333333333333333333333333',
           lastBatchHash: '0x1111111111111111111111111111111111111111111111111111111111111111',
           lastBatchIndex: 4379,
           nextRelayedDepositIndex: 24_922,
           nextWithdrawIndex: 13_047,
           relayedDepositQueueHash: 'not-a-hash',
-          stateRoot: '0x3333333333333333333333333333333333333333333333333333333333333333',
           withdrawRoot: '0x4444444444444444444444444444444444444444444444444444444444444444',
         },
       };
@@ -738,6 +738,23 @@ describe('deployment-spec-generator', () => {
         error.code === 'E012_INVALID_ETHEREUM_DA_CONFIG' &&
         error.path === 'ethereumDa.batch.cutover.relayedDepositQueueHash'
       )).to.be.true;
+    });
+
+    it('refuses the retired cutover stateRoot instead of copying it to endpointBlockHash', () => {
+      const spec = createMinimalSpec();
+      spec.ethereumDa!.l2StartBlockNumber = 0;
+      const cutover: any = createValidEthereumDaCutover();
+      cutover.stateRoot = cutover.endpointBlockHash;
+      delete cutover.endpointBlockHash;
+      spec.ethereumDa!.batch = {cutover};
+
+      const result = validateDeploymentSpec(spec);
+
+      expect(result.valid).to.be.false;
+      const retired = result.errors.find(error => error.path === 'ethereumDa.batch.cutover.stateRoot');
+      expect(retired?.code).to.equal('E012_INVALID_ETHEREUM_DA_CONFIG');
+      expect(retired?.message).to.include('endpointBlockHash').and.to.include('block hash').and.to.include('not that block\'s state root');
+      expect(result.errors.some(error => error.path === 'ethereumDa.batch.cutover.endpointBlockHash')).to.be.true;
     });
 
     it('fails when Ethereum DA cutover indices are missing', () => {
@@ -947,6 +964,18 @@ describe('deployment-spec-generator', () => {
       spec.images = { services: { l2Sequencer: { tag: 'invalid tag with spaces' } } };
       const result = validateDeploymentSpec(spec);
       expect(result.errors.some(e => e.code === 'E006_INVALID_IMAGE_CONFIG')).to.be.true;
+    });
+
+    it('accepts a tag pinned by digest, as the SDK examples write them', () => {
+      const spec = createMinimalSpec();
+      const digest = `sha256:${'a'.repeat(64)}`;
+      spec.images = { services: { l2Rpc: { tag: `tsuki-v0.14.3@${digest}` }, l2Sequencer: { tag: `v0.3.0-beta.10@${digest}` } } };
+      const tagErrors = () => validateDeploymentSpec(spec).errors.filter(e => e.code === 'E006_INVALID_IMAGE_CONFIG' && /l2(?:Rpc|Sequencer)\.tag$/.test(e.path ?? ''));
+      expect(tagErrors()).to.have.lengthOf(0);
+      for (const tag of [`v1@sha256:${'a'.repeat(63)}`, `v1@sha256:${'A'.repeat(64)}`, `v1@md5:${'a'.repeat(32)}`, `@${digest}`]) {
+        spec.images = { services: { l2Sequencer: { tag } } };
+        expect(tagErrors(), tag).to.have.lengthOf(1);
+      }
     });
 
     it('allows $ENV: refs in image tags without format validation', () => {
@@ -1920,7 +1949,7 @@ describe('deployment-spec-generator', () => {
       const files = generateValuesFiles(createMinimalSpec());
       const tso = yaml.load(files['tso-service-production.yaml']) as any;
 
-      expect(tso.image).to.include({repository: 'dogeos69/tso-service', tag: 'v0.3.0-beta.8'});
+      expect(tso.image).to.include({repository: 'dogeos69/tso-service', tag: 'v0.3.0-beta.10'});
       expect(tso.ingress.main.hosts[0].paths).to.deep.equal([
         {path: '/health', pathType: 'Exact'},
         {path: '/signer', pathType: 'Prefix'},
@@ -2016,6 +2045,12 @@ describe('deployment-spec-generator', () => {
       const spec = createMinimalSpec();
       spec.images = {services: {l2Rpc: {repository: 'scrolltech/l2geth', tag: 'old'}}};
       expect(() => generateValuesFiles(spec)).to.throw('l2geth is retired');
+    });
+
+    it('rejects a placeholder Reth release left from the mainnet example', () => {
+      const spec = createMinimalSpec();
+      spec.images = {services: {l2Rpc: {repository: 'dogeos69/rollup-node', tag: 'TODO_QUALIFIED_ROLLUP_NODE_TAG'}}};
+      expect(() => generateValuesFiles(spec)).to.throw('images.services.l2Rpc.tag is still the placeholder');
     });
 
     it('projects reviewed CubeSigner production policy evidence and key binding', () => {
@@ -2114,7 +2149,7 @@ describe('deployment-spec-generator', () => {
         const node = yaml.load(files[`l2-reth-${role}-production.yaml`]) as any;
         expect(node.role).to.equal(role);
         expect(node.image.repository).to.equal('dogeos69/rollup-node');
-        expect(node.image.tag).to.equal('v0.3.0-beta.2');
+        expect(node.image.tag).to.equal('tsuki-v0.14.3@sha256:83fc65bf2457732522e18395b25dcf3b53e5d80b6963af3a6ded9b1f41c1a961');
         expect(node.reth.l1Url).to.equal('http://l1-interface:8545');
         expect(node.reth.trustedPeers).to.equal('');
         expect(node.reth.extraArgs).not.to.include('--network.legacy-geth-header-transform');
@@ -2415,12 +2450,12 @@ describe('deployment-spec-generator', () => {
         ...spec.ethereumDa!,
         batch: {
           cutover: {
+            endpointBlockHash: '0x3333333333333333333333333333333333333333333333333333333333333333',
             lastBatchHash: '0x1111111111111111111111111111111111111111111111111111111111111111',
             lastBatchIndex: 4379,
             nextRelayedDepositIndex: 24_922,
             nextWithdrawIndex: 13_047,
             relayedDepositQueueHash: '0x2222222222222222222222222222222222222222222222222222222222222222',
-            stateRoot: '0x3333333333333333333333333333333333333333333333333333333333333333',
             withdrawRoot: '0x4444444444444444444444444444444444444444444444444444444444444444',
           },
           maxL2GasPerChunk: 30_000_000,
@@ -2442,6 +2477,8 @@ describe('deployment-spec-generator', () => {
       expect(submitterEnv).not.to.have.property('DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_BATCH_HASH');
       expect(submitterEnv).not.to.have.property('DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_WITHDRAW_ROOT');
       expect(submitterEnv.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__LAST_BATCH_INDEX).to.equal('4379');
+      expect(submitterEnv.DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__ENDPOINT_BLOCK_HASH).to.equal('0x3333333333333333333333333333333333333333333333333333333333333333');
+      expect(submitterEnv).not.to.have.property('DOGEOS_ETH_DA_SUBMITTER_BATCH__CUTOVER__STATE_ROOT');
       expect(submitterEnv).not.to.have.property('DOGEOS_ETH_DA_SUBMITTER_BATCH__INITIAL_BATCH_SIDECAR_JSON');
       expect(submitterEnv.DOGEOS_ETH_DA_SUBMITTER_BATCH__MAX_L2_GAS_PER_CHUNK).to.equal('30000000');
       expect(submitterEnv.DOGEOS_ETH_DA_SUBMITTER_PUBLISH__MAX_BATCH_WAIT).to.equal('60s');

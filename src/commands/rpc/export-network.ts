@@ -35,7 +35,7 @@ function sourceImage(valuesDir: string, file: string): string {
     return `${image.repository}@${image.digest}`
   }
 
-  if (typeof image.tag !== 'string' || !/^\w[\w.-]{0,127}$/.test(image.tag)) {
+  if (typeof image.tag !== 'string' || !/^\w[\w.-]{0,127}(?:@sha256:[\da-f]{64})?$/.test(image.tag)) {
     throw new Error(`${file}: image.tag or image.digest is required; refusing to keep the package placeholder image`)
   }
 
