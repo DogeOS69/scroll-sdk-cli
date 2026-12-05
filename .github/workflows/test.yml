@@ -17,12 +17,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: DogeOS69/scroll-sdk
-          ref: 41334952f2185b2dc1d324f68d3838be3e8cfaf6
+          # The templates.sdkRevision selected by the .test-sdk-specs starters.
+          ref: 1af2746c90c65be10c0d0992f5da4fd0353be69e
           path: .test-sdk
       - uses: actions/checkout@v4
         with:
           repository: DogeOS69/scroll-sdk
-          ref: 3af814de7b21ed63c7ab022a9f71ca28f4f593b6
+          # Deployment-spec starters on v0.3.0-develop (SDK #227).
+          ref: 802aa5ea7a9d6cea55713aa1a6b98c63c1e7fc77
           path: .test-sdk-specs
       # Test the merged SDK's minimal NLB bindings and installation recipes.
       # Keep .test-sdk at the sdkRevision selected by .test-sdk-specs starters.
