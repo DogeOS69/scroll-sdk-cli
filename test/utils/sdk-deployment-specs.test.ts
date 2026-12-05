@@ -15,37 +15,22 @@ import {ALB_SERVICES, projectExistingAlbDirectory, validateExistingAlbSdk} from 
 import {loadSdkTemplateFiles, mergeBootstrapValues} from '../../src/utils/spec-bootstrap.js'
 import {generateValuesFiles} from '../../src/utils/values-generator.js'
 
+// The mainnet starter leaves the Reth release for the operator to select.
+function selectFixtureRethRelease(spec: DeploymentSpec): void {
+  for (const service of ['l2Rpc', 'l2Sequencer', 'l2Bootnode'] as const) {
+    const image = spec.images?.services?.[service]
+    if (image?.tag?.startsWith('TODO_')) image.tag = 'fixture-reth-release'
+  }
+}
+
 describe('paired SDK deployment starters', () => {
   for (const network of ['mainnet', 'testnet']) it(`renders all ${network} starter bindings through the pinned application charts`, function () {
     const examples = process.env.SCROLLSDK_TEST_DEPLOYMENT_SPECS
     const charts = process.env.SDK_ALB_CHARTS
     if (!examples || !charts) this.skip()
     const sdk = path.dirname(charts!)
-    const legacy = yaml.load(fs.readFileSync(path.join(examples!, `deployment-spec.${network}.example.yaml`), 'utf8')) as any
-    // These pinned chart fixtures predate the bridge schema change. Production
-    // must reject them; adapt only this test input to keep testing their wiring.
-    expect(() => normalizeDeploymentSpec(legacy)).to.throw('attestationSigners: has been removed')
-    const current = structuredClone(legacy)
-    current.bridge.attestation = {signers: current.attestationSigners.map((signer: any, index: number) => ({
-      ...signer, name: current.bridge.initialAttestationKeyset.signerIds[index],
-    })), threshold: current.bridge.initialAttestationKeyset.threshold}
-    current.bridge.recovery = {
-      publicKeys: current.preparation.bridge.production.recoveryPublicKeys,
-      threshold: current.bridge.thresholds.recovery,
-      timelock: current.bridge.timelock,
-    }
-    current.bridge.cubesigner = current.signing.cubesigner
-    for (const key of ['attestationSigners', 'signing', 'proofWorkers']) delete current[key]
-    for (const key of ['thresholds', 'keyCounts', 'initialAttestationKeyset', 'timelock']) delete current.bridge[key]
-    delete current.preparation.bridge.production.recoveryPublicKeys
-    // KMS resources are now supplied by external infrastructure, not created by CLI.
-    for (const signer of [current.identities.ethDaSubmitter, current.identities.feeOracle,
-      ...current.identities.sequencers.map((node: any) => node.signer)]) {
-      signer.action = 'reuse'
-      signer.kms = {keyId: 'alias/nonfunctional-fixture/signer'}
-    }
-
-    const spec = normalizeDeploymentSpec(current as DeploymentSpec)
+    const starter = yaml.load(fs.readFileSync(path.join(examples!, `deployment-spec.${network}.example.yaml`), 'utf8')) as DeploymentSpec
+    const spec = normalizeDeploymentSpec(starter)
     assertDeploymentSpecFields(spec)
     expect(execFileSync('git', ['-C', sdk, 'rev-parse', 'HEAD'], {encoding: 'utf8'}).trim(), 'render the exact chart revision selected by the starter').eq(spec.templates!.sdkRevision)
     // Replace only external operator inputs; retain the starter's real topology,
@@ -66,6 +51,7 @@ describe('paired SDK deployment starters', () => {
 
     for (const [index, binding] of Object.values(aws.alb!.bindings).entries()) binding.targetGroupArn = `${prefix}targetgroup/fixture-${index}/${String(index).padStart(16, '0')}`
     spec.contracts.feeVaultDogeRecipientAddress = new bitcore.PrivateKey(null, network === 'mainnet' ? bitcore.Networks.livenet : bitcore.Networks.testnet).toAddress().toString()
+    selectFixtureRethRelease(spec)
     for (const signer of spec.bridge.attestation.signers ?? []) {
       signer.attestationPubkey = new bitcore.PrivateKey().toPublicKey().toString()
       signer.transportPubkey = new bitcore.PrivateKey().toPublicKey().toString()
@@ -84,6 +70,8 @@ describe('paired SDK deployment starters', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'sdk-starter-render-'))
     try {
       for (const [file, template] of Object.entries(templates)) {
+        // Like generate-from-spec and prep-charts, stage history values only when selected.
+        if (file === 'values/dogeos-bridge-history-production.yaml' && !spec.bridgeHistory?.enabled) continue
         if (file.startsWith('values/') && file.endsWith('.yaml')) fs.writeFileSync(path.join(directory, path.basename(file)), mergeBootstrapValues(template, generated[path.basename(file)] ?? '{}'))
       }
 
