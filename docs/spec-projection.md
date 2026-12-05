@@ -279,10 +279,10 @@ scrollsdk setup generate-from-spec --spec /private/intent.yaml \
   --output /private/deployment --bootstrap --sdk-dir /path/to/scroll-sdk --dry-run
 scrollsdk setup generate-from-spec --spec /private/intent.yaml \
   --output /private/deployment --bootstrap --sdk-dir /path/to/scroll-sdk
-cd /private/deployment
-scrollsdk setup gen-keystore --plan --json
-scrollsdk setup gen-keystore -N --json
 ```
+
+Lower-level generation does not prepare identities. For a new deployment use
+`setup plan` and the staged commands; `setup aws` prepares the identities.
 
 The spec must explicitly set `images.services.withdrawalProcessor.tag` to a
 Core image supporting the required `[transitions]` configuration. The WP image
@@ -361,7 +361,7 @@ identities:
 Provide real resource references privately. `privateKeyEnv` is the name of an
 environment variable, not the key or a `$ENV:` expression. Configuration
 projection saves this public intent without reading that variable or contacting
-AWS. Supply the variable when applying `gen-keystore`. KMS `reuse` selects only
+AWS. Supply the variable when running `setup aws`. KMS `reuse` selects only
 the key; select its external role through `infrastructure.aws.roles`, so
 `kms.roleArn` and `kms.serviceAccount` are rejected. Every configured node
 index must appear exactly once; the two service signers are required when the
@@ -381,22 +381,19 @@ Region/EKS default from infrastructure; namespace defaults from deployment.
 Do not duplicate KMS identities in `accounts.l1CommitSender` or
 `accounts.l2GasOracleSender`.
 
-`setup gen-keystore` consumes saved intent automatically. `--from-spec` explicitly
-selects another spec's identity intent. `--plan` reports selections without key
-generation, writes or AWS access; it cannot verify a remote key's address. Actual
-execution validates local inputs before applying tasks and saves each completed
-service's resolved public address, key reference and role. A later failure can
-resume from completed tasks. Backend/key replacement and conflicting explicit
-flags fail rather than silently migrating an identity. As with existing provider
-commands, an interruption during an AWS operation may require reconciliation of
-that operation's resource before retrying.
+The identity step of `setup aws` consumes the saved intent. It validates local
+inputs before applying tasks and saves each completed service's resolved public
+address, key reference and role. A later failure can resume from completed tasks.
+Backend/key replacement fails rather than silently migrating an identity. For
+KMS identities the step only reads and pins existing keys; it never creates a
+key, alias or role.
 
-Deployer/owner accounts retain the existing `--accounts` behavior. Explicit
-`--accounts` without a service, node-count override or `--from-spec` prepares
-only deployment accounts even when service identity intent is saved; it does not
-provision the declared service KMS resources. `--no-accounts` selects service
-identities only. Archive IAM/S3 reconciliation is separate:
-`setup eth-da-submitter` configures archive access after signer preparation.
+The same step prepares the deployment accounts. Without
+`accounts.deployer.privateKey` it generates a random deployer, and an empty owner
+defaults to the deployer address; an explicit owner is never replaced. Archive
+access is separate: `setup aws` reads the region of the bucket declared under
+`ethereumDa.blobArchive.s3`, and the writer IAM policy comes from the
+infrastructure templates.
 Partner attestation descriptors and CubeSigner sessions likewise come from their
 own owners and setup steps; spec intent does not fabricate those credentials.
 

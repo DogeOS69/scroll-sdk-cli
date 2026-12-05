@@ -7,9 +7,15 @@ an EKS cluster or install Helm releases; runtime acceptance follows deployment.
 
 ```bash
 scrollsdk setup plan --spec deployment-spec.yaml --output deployment
-scrollsdk setup genesis --dir deployment
 scrollsdk setup aws --dir deployment
+scrollsdk setup genesis --dir deployment
 ```
+
+`setup aws` runs first. It binds the externally prepared AWS resources and
+prepares the service identities and the deployer: without
+`accounts.deployer.privateKey` it generates a random deployer and fills an empty
+owner with its address. `setup genesis` requires a completed AWS stage and reuses
+the saved deployer.
 
 The generator, deployer and verification images use `gen-configs-<revision>`,
 `deploy-<revision>` and `verify-<revision>` with the same approved release tag or full contracts revision. The default is `dogeos-v0.3.0-rc.12`.
@@ -28,7 +34,7 @@ A failed repeat blocks dependent stages until AWS preparation succeeds. It does
 not replay genesis or funding. Preserve the deployment directory and its private
 records so an interrupted attempt can resume with the same identities.
 
-Only current v3 plans are supported. Old plans and incompatible workflow layouts
+Only current plans are supported. Old plans and incompatible workflow layouts
 are rejected without migration. Preserve old directories and their original CLI
 for recovery. `setup apply` is retired. `gen-keystore`, `eth-da-submitter` and
 the legacy signer commands are internal preparation steps, not an independent

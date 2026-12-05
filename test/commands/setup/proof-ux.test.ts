@@ -29,7 +29,7 @@ describe('staged preparation command guidance', () => {
     const saved = process.env.SCROLLSDK_PREPARATION_STEP
     delete process.env.SCROLLSDK_PREPARATION_STEP
     try {
-      expect(() => requirePreparationStep(['proof-aws'])).to.throw('Use setup plan, setup genesis and setup aws')
+      expect(() => requirePreparationStep(['proof-aws'])).to.throw('Use setup plan, setup aws and setup genesis')
       process.env.SCROLLSDK_PREPARATION_STEP = 'proof-aws'
       expect(() => requirePreparationStep(['proof-aws'])).not.to.throw()
       expect(() => requirePreparationStep(['identities'])).to.throw('internal preparation step')

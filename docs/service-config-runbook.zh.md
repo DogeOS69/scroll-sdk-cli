@@ -25,20 +25,21 @@ Secret 管理服务中；示例中的 `$ENV:VAR_NAME` 表示运行时环境变�
 
 ## 身份与 Bridge 前置准备
 
-先配置 Dogecoin RPC、Ethereum DA 和域名，再准备服务身份。统一入口为：
+先在 spec 中配置 Dogecoin RPC、Ethereum DA 和域名，并在 `identities` 中声明
+sequencer、bootnode、fee-oracle 和 eth-da-submitter 的身份。服务身份和部署账户由
+`setup aws` 统一准备：
 
 ```bash
-scrollsdk setup gen-keystore --accounts -N
-scrollsdk setup gen-keystore --service sequencer-reth --index 0 -N
-scrollsdk setup gen-keystore --service bootnode-reth --bootnode-count 1 -N
-scrollsdk setup gen-keystore --service fee-oracle -N
-scrollsdk setup gen-keystore --service eth-da-submitter -N
+scrollsdk setup plan --spec deployment-spec.yaml --output deployment
+scrollsdk setup aws --dir deployment
 ```
 
-这些命令使用已声明的配置；新 AWS KMS 身份还需要 region、EKS cluster 等
-参数。按需增加 `--activity-helper`。重跑保留已有身份；不要用旧分支的
-Geth keystore 或强制重新生成流程覆盖现有 Reth 身份。
-详见 [keystore](keystore.md)。
+`gen-keystore`、`l2-sequencer-reth`、`fee-oracle` 和 `eth-da-submitter` 是内部准备
+步骤，不能单独运行。AWS KMS 身份只支持 `action: reuse`：KMS key 和 workload role
+由基础设施模板预先创建，再把 key 和 `infrastructure.aws.roles` 写入 spec。
+未提供 `accounts.deployer.privateKey` 时，`setup aws` 会生成随机 deployer。
+重跑保留已有身份；不要用旧分支的 Geth keystore 或强制重新生成流程覆盖现有
+Reth 身份。详见 [keystore](keystore.md)。
 
 合作方在自己的运行环境完成 `signer init`、`--print-identity`、
 `signer init --identity`，生成包含 attestation 和 transport 公钥的公开

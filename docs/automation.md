@@ -73,17 +73,10 @@ export POSTGRES_ADMIN_PASSWORD='...'
 scrollsdk setup db-init --non-interactive --json
 ```
 
-Keep the `$ENV:` reference quoted when passing it through a shell so the shell
-does not expand `$ENV` itself:
-
-```bash
-scrollsdk setup gen-keystore \
-  --non-interactive \
-  --json \
-  --service sequencer-reth \
-  --index 0 \
-  --signer-private-key '$ENV:SEQUENCER_PRIVATE_KEY'
-```
+A DeploymentSpec uses the same form, for example
+`accounts.deployer.privateKey: "$ENV:DEPLOYER_PRIVATE_KEY"`. When a reference is
+passed through a shell, keep it in single quotes (`'$ENV:NAME'`) so the shell
+does not expand `$ENV` itself.
 
 An unset or empty referenced variable is treated as unavailable. Commands must
 fail with a configuration error instead of silently writing the literal

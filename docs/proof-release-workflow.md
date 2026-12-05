@@ -5,9 +5,9 @@ digest-pinned deployment input and a publicly readable program bundle. It is
 designed so a new core image cut changes release inputs, not the operator's
 sequence of hand-written paths.
 
-For the spec-based workflow, select `preparation.proofRelease.version` and use
-`setup plan` / `setup apply`. Plan downloads the official manifest and checksum,
-verifies them, and locks the five image digests. Apply runs the producer, exports
+For the spec-based workflow, select `preparation.proofRelease.version`, run
+`setup plan`, then follow the staged commands. Plan downloads the official manifest and checksum,
+verifies them, and locks the five image digests. The `proof-materials` stage runs the producer, exports
 the coordinator materializers, checks the published CUDA Worker commitments,
 and generates the compiler identity from the actual bake. Operators do not
 construct `compiler-identity.json` or transcribe a release checksum. The commands

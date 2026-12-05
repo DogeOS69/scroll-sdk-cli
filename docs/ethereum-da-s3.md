@@ -5,19 +5,18 @@
 an unauthenticated HTTP `aws_s3` blob source. This is useful after Beacon API
 blob retention expires.
 
-The canonical configuration lives in
-`.data/doge-config.toml` under `[ethereumDa.blobArchive.s3]`. Configure it
-directly when the bucket and IAM resources are managed separately, or use
-`scrollsdk setup eth-da-submitter` to record the archive configuration and
-configure bucket/writer access. Prepare the signer separately with
-`scrollsdk setup gen-keystore --service eth-da-submitter`. Archive setup does
-not create signing keys or modify the signer identity.
+Declare the archive in the DeploymentSpec under `ethereumDa.blobArchive.s3`.
+Configuration generation projects it into `.data/doge-config.toml` under
+`[ethereumDa.blobArchive.s3]`, the canonical configuration that the later
+commands read. The submitter's signer is a separate identity,
+`identities.ethDaSubmitter`, which `setup aws` prepares; see
+[signing identities](keystore.md).
 
-`scrollsdk setup eth-da-submitter` requires an existing bucket. Create the
-bucket, its encryption, Public Access Block and policies with the infrastructure
-templates; the CLI does **not** create or change AWS resources, including an
-anonymous read bucket policy, CloudFront distribution, or other public read transport.
-Operators must configure and verify the `publicBaseUrl` transport separately.
+The bucket must already exist. Create the bucket, its encryption, Public Access
+Block, retention and policies with the infrastructure templates; the CLI does
+**not** create or change AWS resources, including an anonymous read bucket
+policy, CloudFront distribution, or other public read transport. Operators must
+configure and verify the `publicBaseUrl` transport separately.
 
 On Dogecoin mainnet the archive is required. Core keeps it optional in code,
 but the mainnet deployment enables it: `withdrawal-processor` and
@@ -64,11 +63,10 @@ proof: <proof-prefix>/proof-programs/<bundle-id>/           published program bu
 The selected core release/profile determines which objects are produced. This
 list is not a public-read allowlist or an instruction to move existing objects.
 Existing deployments retain their prefix and native keys. Changing the prefix
-selects a different namespace; this command does not migrate historical blobs,
+selects a different namespace; the CLI does not migrate historical blobs,
 proof references, or publication receipts.
 
-Archive setup normalizes surrounding/repeated slashes in the same way as the
-native submitter. Prefix segments may contain ASCII letters, digits, `.`, `_`
+The native submitter normalizes surrounding and repeated slashes. Prefix segments may contain ASCII letters, digits, `.`, `_`
 and `-`; `.` and `..` segments are rejected. Proof prefixes must already
 be non-empty normalized paths. An empty prefix remains supported for DA-only
 bucket-root archives.
@@ -91,8 +89,8 @@ their resources match the selected deployment. Operator-managed broad VPC
 grants and grants for other deployments are preserved, not silently narrowed;
 their effective access remains the operator's responsibility.
 
-After configuring the archive, run `scrollsdk setup prep-charts`. It reads
-`.data/doge-config.toml` and projects the settings into `eth-da-submitter`,
+Chart generation in the staged flow (the `proof-publish` and `render` stages)
+reads `.data/doge-config.toml` and projects the settings into `eth-da-submitter`,
 `l1-interface`, `withdrawal-processor`, and every runtime Reth values file.
 `scrollsdk rpc export` independently reads the same canonical
 configuration when it generates `L2RETH_BLOB_S3_URL`.
@@ -105,7 +103,7 @@ Withdrawal Processor therefore uses its `ethereum_da.inbox_worker.expected_batch
 allowlist as an ingest-time availability guard.
 
 Operators do not configure that allowlist separately. `setup prep-charts`
-resolves the `L1_COMMIT_SENDER` selected by `setup gen-keystore --service eth-da-submitter` and writes
+resolves the `L1_COMMIT_SENDER` that `setup aws` prepared from `identities.ethDaSubmitter` and writes
 the same address to both:
 
 ```text
@@ -119,10 +117,9 @@ eth-da-submitter KMS/local signer authority
 For an AWS KMS signer, the command also requires
 `accounts.L1_COMMIT_SENDER_ADDR` and
 `signers.l1CommitSender.expectedAddress` to match case-insensitively. A drift
-fails before values are installed. After an explicitly planned signer migration, validate the updated identity
-with `setup gen-keystore --service eth-da-submitter` and regenerate the values.
-The keystore command refuses implicit identity replacement; do not hand-edit
-the WP allowlist.
+fails before values are installed. Identity preparation refuses implicit
+replacement, so a signer change is an explicitly planned migration; do not
+hand-edit the WP allowlist.
 
 This allowlist is a local, non-normative filter rather than protocol-level
 authorization. Blob integrity, decoded L2 state, continuity, finality, and
@@ -140,64 +137,51 @@ When `keyPrefix` is empty, the prefix path segment is omitted.
 The response body must be the raw EIP-4844 blob bytes. It is not JSON, and the
 expected size is `131072` bytes.
 
-## Configure through the CLI
+## Configure in the spec
 
 For an existing bucket whose public read path and IAM policy are managed by the
 operator:
 
-```bash
-scrollsdk setup gen-keystore --service eth-da-submitter \
-  --non-interactive \
-  --json \
-  --signer-backend aws-kms \
-  --aws-region us-east-1 \
-  --eks-cluster dogeos-devnet-cluster \
-  --namespace default \
-  --network-alias devnet
-
-scrollsdk setup eth-da-submitter --non-interactive --json \
-  --archive-bucket example-eth-da-archive \
-  --archive-region us-west-2 \
-  --archive-key-prefix deployments/testnet-001 \
-  --archive-public-base-url https://example-eth-da-archive.s3.us-west-2.amazonaws.com
+```yaml
+ethereumDa:
+  blobArchive:
+    s3:
+      enabled: true
+      bucket: example-eth-da-archive
+      region: us-west-2
+      keyPrefix: deployments/testnet-001
+      publicBaseUrl: https://example-eth-da-archive.s3.us-west-2.amazonaws.com
 ```
 
-`--aws-region` on `gen-keystore` selects the KMS/EKS/IRSA region.
-`--archive-region` selects the S3 bucket region; the two regions may differ.
-An S3 Gateway endpoint is regional, so proof AWS setup does not associate an
+`setup aws` reads the bucket's actual region and records it; the bucket region
+may differ from the EKS and KMS region in `infrastructure.aws.region`. An S3
+Gateway endpoint is regional, so proof AWS setup does not associate an
 EKS-region gateway endpoint when a bucket is cross-region.
 
-`setup eth-da-submitter` checks the bucket with `HeadBucket` and refuses another
-enabled lifecycle rule that would expire, permanently delete or archive blobs
-under the prefix; see [deployment preflight](deployment-preflight.md). The
-submitter's workload role receives the inline policy `eth-da-submitter-s3-archive`
-from the infrastructure templates: `s3:GetObject` and `s3:PutObject` on the
-archive prefix and, when `[proofArtifacts.s3]` is configured, on the proof store's
-`scroll-chunk-segmentation-sidecars/` and
-`scroll-chunk-segmentation-sidecars-by-height/` namespaces. `artifacts access --store
-da` plans and checks the same policy. The proof workload roles grant
-`s3:GetObject` and `s3:PutObject` on the proof prefix. The Proof Coordinator role additionally receives prefix-conditioned `s3:ListBucket` and `s3:DeleteObject` on
+The submitter's workload role receives the inline policy
+`eth-da-submitter-s3-archive` from the infrastructure templates: `s3:GetObject`
+and `s3:PutObject` on the archive prefix and, when `[proofArtifacts.s3]` is
+configured, on the proof store's `scroll-chunk-segmentation-sidecars/` and
+`scroll-chunk-segmentation-sidecars-by-height/` namespaces. With an empty DA-only
+prefix, its GetObject/PutObject grant covers the bucket root. The writer policy
+grants neither ListBucket nor DeleteObject. The proof workload roles grant
+`s3:GetObject` and `s3:PutObject` on the proof prefix. The Proof Coordinator role
+additionally receives prefix-conditioned `s3:ListBucket` and `s3:DeleteObject` on
 that prefix so it can retire stale locator objects after an operator-requested
 global proof identity regeneration; the Withdrawal Processor role does not.
-The archive-setup writer policy grants neither ListBucket nor DeleteObject.
-With an empty DA-only prefix, its GetObject/PutObject grant covers the bucket
-root. Existing unrelated IAM policies and legacy provisioning grants are not
-removed; the CLI inventories inline and attached policies and rejects excess
-S3 grants when planning or checking the role. Resource policies and other
-AWS controls still require a runtime access check. When an
-existing role ARN is supplied or reused, verify its effective permissions
-independently.
 
-The command writes the resolved values back to `.data/doge-config.toml`; it
-does not directly update Helm values. Run:
+`artifacts access --store da --check` checks the bucket against this layout: its
+versioning, the keep-forever retention rule (it refuses another enabled
+lifecycle rule that would expire, permanently delete or archive blobs under the
+prefix), the read statements and the writer grant. It inventories the role's
+inline and attached policies and rejects excess S3 grants. It is read-only;
+apply differences with the infrastructure templates. Resource policies and other
+AWS controls still require a runtime access check, and an existing role ARN
+supplied in the spec needs its effective permissions verified independently.
+See [deployment preflight](deployment-preflight.md).
 
-```bash
-scrollsdk setup prep-charts --non-interactive --json
-```
-
-afterward. Use `--disable-archive` only when the archive is intentionally
-disabled; a later `prep-charts`/`gen-rpc-package` run will then remove managed
-S3 read configuration.
+To leave the archive disabled, set `enabled: false`; regenerated values then
+remove managed S3 read configuration. Dogecoin mainnet requires the archive.
 
 ## AWS S3 direct bucket
 
@@ -239,10 +223,10 @@ access for conflict checks:
 ```
 
 If using direct public S3 reads, configure the bucket policy to allow anonymous
-`s3:GetObject` on archive objects while keeping writes private. A bucket
-created by the CLI has `BlockPublicPolicy=true`, so enabling direct anonymous
-S3 reads also requires an explicit, security-reviewed Public Access Block
-change. Prefer CloudFront or another authenticated/private-origin read
+`s3:GetObject` on archive objects while keeping writes private. When the
+bucket's Public Access Block sets `BlockPublicPolicy=true`, enabling direct
+anonymous S3 reads also requires an explicit, security-reviewed Public Access
+Block change. Prefer CloudFront or another authenticated/private-origin read
 transport when public S3 access is not acceptable.
 
 ```json
@@ -359,8 +343,8 @@ Keep `treatForbiddenAsMissing = false` first so ACL or public-read mistakes are
 visible. Set it to `true` only after confirming that 403 is the intended
 missing-object behavior.
 
-Run `scrollsdk setup prep-charts` after updating `.data/doge-config.toml` to
-sync S3 settings into `eth-da-submitter`, `l1-interface`,
+For an existing deployment, run `scrollsdk setup prep-charts` after updating
+`.data/doge-config.toml` to sync S3 settings into `eth-da-submitter`, `l1-interface`,
 `withdrawal-processor`, and runtime Reth values. Run
 `scrollsdk rpc export` after that when producing an external RPC
 package.

@@ -21,33 +21,25 @@ releases, then export public peers with `rpc export --spec <spec-path>`.
 This is the node-configuration subset of [CLI setup order](setup-order.md),
 not a complete deployment sequence.
 
-After preparing the root accounts and doge-config, run:
+Declare the Reth identities in the spec's `identities` block: each sequencer
+index with its P2P nodekey and block signer, and each bootnode index with its
+nodekey. Index 0 supplies the RPC signer. `setup aws` prepares these identities,
+together with the deployment accounts, through its internal identity step; the
+`render` stage then writes the chart values and Secrets. `gen-keystore`,
+`l2-sequencer-reth`, `fee-oracle` and `eth-da-submitter` are internal preparation
+steps and refuse to run on their own.
 
-```bash
-# Deployment accounts only; add --activity-helper if required.
-scrollsdk setup gen-keystore --accounts --non-interactive --json
+For sequencer KMS signing, declare the signer with `action: reuse`,
+`backend: aws_kms` and `kms.keyId`, and select its workload role under
+`infrastructure.aws.roles.sequencers`. The DA submitter and fee oracle signers
+are separate entries in the same block. They are independent of the Reth block
+signer and P2P key. The bridge's Dogecoin sequencer transaction and signing
+material are also independent and remain required.
 
-# Run once for each desired sequencer index; index 0 supplies the RPC signer.
-scrollsdk setup l2-sequencer-reth --index 0 --signer-mode external-secret --non-interactive
-scrollsdk setup l2-bootnode-reth --count 1 --secret-mode external-secret --non-interactive
-
-# After bridge-init and service signer setup have produced their required inputs:
-scrollsdk setup prep-charts --non-interactive
-scrollsdk setup gen-secrets --non-interactive
-```
-
-For sequencer KMS signing, use `setup l2-sequencer-reth --signer-mode aws-kms`
-and its KMS/IRSA options. `setup eth-da-submitter / setup fee-oracle` still configures application
-signers such as the DA submitter and fee oracle. These are independent of the
-Reth block signer and P2P key. The bridge's Dogecoin sequencer transaction and
-signing material are also independent and remain required.
-
-`gen-keystore` is the unified identity entrypoint. Use `--service sequencer-reth`,
-`--service bootnode-reth`, `--service fee-oracle`, or `--service eth-da-submitter`
-to prepare one service. `--from-spec`, `--sequencer-count` and `--bootnode-count`
-prepare Reth identities; they do not restore Geth keystore generation. Existing
-identities are retained, and conflicting replacements are rejected. The direct
-Reth commands above remain available. See [signing identities](keystore.md).
+Existing identities are retained on reruns, and conflicting replacements are
+rejected. Geth keystore generation is retired. See
+[signing identities](keystore.md) and the
+[identity intent reference](spec-projection.md#declare-identity-operations-separately-from-configuration).
 
 ## Follower restart on signer rotation
 

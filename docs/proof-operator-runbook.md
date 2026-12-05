@@ -141,6 +141,14 @@ and deployment-bound Bridge bake were used.
 
 ## 4. Normal setup
 
+A new deployment runs these steps through [staged preparation](spec-preparation.md):
+`setup aws` reads the proof AWS resources, the `proof-materials` stage prepares
+materials, the `proof-publish` and `render` stages generate the charts and native
+configuration, and the `signer-kit` and `signer-kit-publish` stages export and
+record the deployment kit.
+The individual commands below show what each stage does. Use them to inspect a
+deployment or to change an existing one; they do not replace the staged workflow.
+
 ### Step 1: establish the proof artifact store
 
 Raw EIP-4844 blobs and proof-system objects live in separate buckets. The DA
@@ -339,8 +347,8 @@ Compose Worker bundle or separate host hydration step.
 ### Step 5: export the signer deployment kit
 
 After the final `prep-charts` pass of an active/real/enforce deployment, export
-the deployment kit for the external Attestation Signer operators (`setup apply`
-does this itself for enforcing specs):
+the deployment kit for the external Attestation Signer operators (the
+`signer-kit` and `signer-kit-publish` stages do this for enforcing specs):
 
 Wait for `prep-charts` to finish before starting this command. Chart preparation
 transactionally replaces `.data`; a concurrently created kit export can be
@@ -428,7 +436,7 @@ After a clean observation window, edit only:
 Regenerate and deploy WP/PC configuration, export and publish the deployment
 kit (`export-deployment-kit`, then `--published-url`), and have every partner
 import it. The switch is not accepted until `scrollsdk setup deployment-preflight
---live --kube-context <context> --namespace <namespace>` passes: every
+--proof-live --kube-context <context> --namespace <namespace>` passes: every
 Attestation signer in the WP `tsoSigners` must show a fresh authenticated TSO
 poll. A failure means liveness, not safety; signing stalls until they poll. This switch does not change Worker image,
 program identity, or artifact prefix.
