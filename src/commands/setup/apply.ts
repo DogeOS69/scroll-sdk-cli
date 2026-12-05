@@ -9,6 +9,6 @@ export default class SetupApply extends Command {
 
   async run(): Promise<void> {
     const {flags} = await this.parse(SetupApply)
-    new JsonOutputContext('setup apply', flags.json).error('E751_PREPARATION_APPLY_RETIRED', 'setup apply is no longer supported. Use setup plan, setup genesis, setup aws and the subsequent stages. Old plans are not migrated; preserve existing deployment files.', 'CONFIGURATION', false)
+    new JsonOutputContext('setup apply', flags.json).error('E751_PREPARATION_APPLY_RETIRED', 'setup apply is no longer supported. Use setup plan, setup aws, setup genesis and the subsequent stages. Old plans are not migrated; preserve existing deployment files.', 'CONFIGURATION', false)
   }
 }

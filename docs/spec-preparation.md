@@ -145,17 +145,18 @@ the explorer database with the intended chain before starting its indexer.
 
 ### Optionally supply an existing deployer key
 
-Before the first `setup plan` / `setup genesis`, uncomment the optional
+Before the first `setup plan`, uncomment the optional
 `accounts.deployer.privateKey: "$ENV:DEPLOYER_PRIVATE_KEY"` entry in your copy of
 the SDK spec, and the matching `DEPLOYER_PRIVATE_KEY` entry in your private
 `deployment.env`. Replace the environment placeholder with your EVM private key;
 Dogecoin WIF and KMS key IDs are not accepted here. Keep the key in the private
 environment file, and let the CLI derive its address.
 
-Leave both entries commented to have `setup genesis` generate a random deployer identity
-and reuse the saved identity on resume. Setting the environment variable alone
-does not enable import. This choice is for a fresh deployment; changing it after
-genesis has been generated is not a deployer rotation procedure.
+Leave both entries commented to have `setup aws` generate a random deployer identity;
+later stages, including `setup genesis`, reuse the saved identity, and a rerun keeps
+it. Setting the environment variable alone does not enable import. This choice is
+for a fresh deployment; changing it after `setup aws` has prepared the deployer is
+not a deployer rotation procedure.
 
 ## Ethereum provider Secrets and deployment isolation
 
@@ -238,21 +239,21 @@ Monitoring reuses the plan's environment-file reference, falling back to
 `--env-file` is optional. An absent conventional file permits process-environment
 inputs; an explicitly selected missing file is an error. The file is parsed as
 `NAME=value` data, never sourced as a shell script. Existing process environment
-variables take precedence. The file reference is retained for subsequent apply invocations. Keep it private and
-available when applying. Planning resolves spec environment references into a
+variables take precedence. The file reference is retained for the later stage commands. Keep it private and
+available until preparation completes. Planning resolves spec environment references into a
 private intent snapshot; wallet import references still identify environment
 variable names resolved at execution time.
 
 Each command returns naturally when its stage is complete or waiting. A successful
 `genesis` produces `deployment/genesis.json`, `deployment/genesis.yaml` and their
 runtime copies, then stops. It creates no AWS resources and does not prepare KMS
-or service signing identities. The imported or generated deployer is saved before
-generation so a retry uses the same identity.
+or service signing identities. It reuses the deployer that `setup aws` imported
+or generated, so a retry uses the same identity.
 
 | Command | Work performed | Boundary |
 | --- | --- | --- |
-| `setup genesis` | Pin the deployer; generate local genesis and contract addresses after AWS resource discovery. | No AWS calls, funding or service identity creation. |
-| `setup aws` | Bootstrap pinned templates, prepare local identities, read existing KMS/bucket/Secret/network metadata, resolve external IAM role references, and record bindings. | Runs before genesis; AWS calls are read-only. No resource creation, policy changes, database initialization or GPU allocation. |
+| `setup aws` | Bootstrap pinned templates, prepare local identities and the deployer (random unless imported), read existing KMS/bucket/Secret/network metadata, resolve external IAM role references, and record bindings. | Runs before genesis; AWS calls are read-only. No resource creation, policy changes, database initialization or GPU allocation. |
+| `setup genesis` | Pin the deployer saved by `setup aws`; generate local genesis and contract addresses after AWS resource discovery. | No AWS calls, funding or service identity creation. |
 | `setup bridge-funding` | Bind genesis/DA anchor; verify helper funding; invoke Core setup and marked funding; verify all resulting outpoints. | One operator wallet handoff. Setup and Bridge funding broadcast transactions and require manual reconciliation after ambiguous failures. |
 | `setup protocol-context` | Generate canonical `.data/protocol_context.json` and its runtime YAML from completed Bridge funding. | Stops before CubeSigner policy builds, proof baking, publication and governance. No funding is replayed. |
 | `setup proof-materials` | Import, bake, export and check proof materials. | No policy attachment, artifact publication or session creation. |
@@ -454,8 +455,8 @@ pinned KMS backend after both helper actions and never invents a sequencer WIF.
 
 The image was checked against OCI source revision
 `7a9bc0761f4b35e7c32fcdfbcc491294471d826b`: only sequencing supports KMS.
-The fee wallet still requires a local key. Plan makes no KMS calls; apply performs
-the declared resource operations. AWS access and runtime signing require a live
+The fee wallet still requires a local key. Plan makes no KMS calls; `setup aws` reads and pins
+the declared KMS keys. AWS access and runtime signing require a live
 deployment test in addition to the local adapter tests.
 
 ## Production funding and resume
@@ -645,8 +646,8 @@ It then invokes the existing setup/fund phases. The seed is passed through a
 private environment variable, not a command-line argument.
 
 These helper phases broadcast transactions and cannot safely be replayed after
-an ambiguous failure. Such a failure returns `recovery-required`; further apply
-invocations do not send another transaction. Inspect on-chain results and partial
+an ambiguous failure. Such a failure returns `recovery-required`; rerunning the
+stage does not send another transaction. Inspect on-chain results and partial
 artifacts before performing an explicit recovery outside the normal fresh-flow
 interface. There is deliberately no force-retry switch for broadcasts.
 
@@ -692,7 +693,7 @@ Controller credential imports and database initialization remain later stages.
 | `archive.action: configure` | Read the existing bucket region. Never create or change the bucket. Optional `awsProfile`. |
 | `proofAws.action: reuse` | Read the existing bucket and Secret metadata and generate `.data/proof-aws.json`. Select `existing-public-s3` or `existing-gateway`; configure delivery externally. Optional `secretName` selects an existing Secret. |
 | `proofMaterials.mode: mock` | Invoke the material tool using the topology compiler pin and explicit `mockWorkerImage`, then derive topology identities from the receipt. |
-| `proofRelease` | Select a version. Plan downloads the official manifest/checksum and freezes compiler/Worker pins; apply runs the context-bound producer, exports materializers and checks the CUDA image before importing real materials. |
+| `proofRelease` | Select a version. Plan downloads the official manifest/checksum and freezes compiler/Worker pins; `setup proof-materials` runs the context-bound producer, exports materializers and checks the CUDA image before importing real materials. |
 | `proofMaterials.mode: real` | With `proofRelease`, consume the generated receipts and materializers. Without it, import explicitly supplied `preparationReceipt`, materializers and Worker receipt. |
 | `proofMaterials.mode: existing` | Consume the specified receipt; without a receipt, consume the explicitly staged compiler identity and existing topology. Production acceptance still depends on final proof checks. |
 | `proofPublication` | Publish the manifest selected by `release` and `releaseSha256`, then reconcile values again with the publication receipt. Uses proof AWS resource facts. An empty object selects publication from `proofRelease`; an explicit release/hash pair remains supported. |
@@ -843,7 +844,7 @@ should not have to copy protocol addresses into the spec:
 | Spec supply intent | `genesis.L2_MAX_NATIVE_DOGE_SUPPLY`, using the existing `genesis.maxEthSupplyWei` input name |
 | Gas policy | Explicit genesis gas limit and base fee; Galileo scalars and penalty factor; L2 system-config base fee overhead |
 | Prepared identities | Genesis uses deployer/owner inputs. The isolated generator config uses the deployer for the shared reader's mandatory Fee Oracle address; this does not become the runtime Fee Oracle identity. The AWS stage prepares the actual service identity |
-| Fee-vault withdrawal destination | Required: `contracts.feeVaultDogeRecipientAddress` is a Dogecoin P2PKH address. Plan rejects a missing or invalid recipient before SDK resolution, CubeSigner lookup or proof-release downloads; apply also rejects saved plans missing it before running any step. The CLI validates the network and derives its hash160 for `FEE_VAULT_DOGE_RECIPIENT_ADDR`. This is not an EVM account or an automatic choice of the Bridge fee-wallet. |
+| Fee-vault withdrawal destination | Required: `contracts.feeVaultDogeRecipientAddress` is a Dogecoin P2PKH address. Plan rejects a missing or invalid recipient before SDK resolution, CubeSigner lookup or proof-release downloads; each stage also rejects saved plans missing it before running any step. The CLI validates the network and derives its hash160 for `FEE_VAULT_DOGE_RECIPIENT_ADDR`. This is not an EVM account or an automatic choice of the Bridge fee-wallet. |
 | Fee-vault genesis/bootstrap recipient | Optional: `contracts.l1FeeVaultAddress` projects to `L1_FEE_VAULT_ADDR`; defaults to `0x0000000000000000000000000000000000000001`. Use a nonzero 20-byte hex address only when deliberately preserving a previous genesis input. It is temporary: contract initialization replaces the vault recipient with `FEE_VAULT_DOGE_RECIPIENT_ADDR` before routing withdrawals through the adapter. Changing it changes genesis; create a new preparation plan and regenerate all artifacts consistently. Do not patch genesis storage directly. |
 | Optional components | Blockscout database, explorer verification, Ethereum devnet and public service hostnames are configured only for the selected components |
 

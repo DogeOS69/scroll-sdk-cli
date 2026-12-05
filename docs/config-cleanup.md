@@ -80,7 +80,7 @@ and local deployment verification.
 
 | Input | Current owner and purpose |
 | --- | --- |
-| Root `[accounts]` | Deployer, owner and application signer addresses. `setup gen-keystore --accounts` prepares the deployer and validates ownership; add `--activity-helper` when needed. An existing owner is preserved; an empty owner defaults to the deployer. |
+| Root `[accounts]` | Deployer, owner and application signer addresses. `setup aws` prepares the deployer (random unless `accounts.deployer.privateKey` is set) and validates ownership. An existing owner is preserved; an empty owner defaults to the deployer. |
 | `.data/doge-config.toml` Reth instances | Sequencer block signer, P2P nodekeys and bootnodes. Use `setup l2-sequencer-reth` and `setup l2-bootnode-reth`. |
 | Dogecoin RPC | `setup doge-config` configures and checks the Dogecoin JSON-RPC endpoint. Bridge setup and transaction broadcast use RPC. |
 | Electrs URL | Wallet UTXO synchronization uses `doge wallet sync --electrs-url URL`, or optional `rpc.electrsAPIUrl` in doge-config. Mainnet/regtest require an explicit URL; testnet retains its existing default Electrs endpoint. |

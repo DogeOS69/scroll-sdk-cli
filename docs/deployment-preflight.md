@@ -144,7 +144,7 @@ chart renders both through `tpl`.
 Optional runtime probes are described below. Kubernetes operations are read-only;
 the signer and Reth probes create disposable local Docker containers.
 
-`setup gen-keystore --accounts` fills an empty owner with the deployer address;
+`setup aws` fills an empty owner with the deployer address;
 an explicit owner is preserved. Missing local owner signing access is reported
 as a warning because externally controlled wallets and multisigs are supported.
 Confirm those wallets can sign before deploying. Invalid or zero owner

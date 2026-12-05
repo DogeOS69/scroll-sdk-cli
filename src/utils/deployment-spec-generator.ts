@@ -757,7 +757,7 @@ export function validateDeploymentSpec(rawSpec: DeploymentSpec): ValidationResul
       warnings.push({
         message: `${key} key is not set in the spec`,
         path: `accounts.${key}`,
-        suggestion: 'Follow setup genesis and setup aws to prepare deployment and service identities.'
+        suggestion: 'Follow setup aws to prepare deployment and service identities.'
       })
       continue
     }
