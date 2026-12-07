@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import type {DeploymentSpec} from '../types/deployment-spec.js'
+import type {Rpc} from './preparation-funding.js'
 
 import {resolveBridgeGenesisImage} from '../commands/setup/bridge-init.js'
 import {resolveCapacityManager} from './capacity-manager.js'
@@ -18,6 +19,7 @@ import {feeVaultRecipientHash} from './fee-vault-recipient.js'
 import {usesWorkloadRoles} from './preparation-aws-roles.js'
 import {needsPreparationPolicy} from './preparation-cubesigner-policy.js'
 import {dstackAwsIntent} from './preparation-dstack-aws.js'
+import {checkPlanRecoveryTimelock} from './preparation-helper.js'
 import {usesManagedHelper} from './preparation-helper-identity.js'
 import {AwaitingInput, digest, loadPreparationEnv, localPath, privateWrite, writeJson} from './preparation-io.js'
 import {resolvePreparationProofRelease} from './preparation-release.js'
@@ -263,7 +265,7 @@ function fingerprint(root: string): Record<string, string> {
   return files
 }
 
-export async function createPreparationPlan(options: {envFile?: string; output: string; sdkDirectory: string; spec: string; staged?: boolean}): Promise<PreparationPlan> {
+export async function createPreparationPlan(options: {dogecoinRpc?: Rpc; envFile?: string; output: string; sdkDirectory: string; spec: string; staged?: boolean}): Promise<PreparationPlan> {
   const savedPlan = path.join(path.resolve(options.output), WORKFLOW_DIR, 'plan.json')
   if (fs.existsSync(savedPlan)) assertCurrentPlan(JSON.parse(fs.readFileSync(savedPlan, 'utf8')))
   if (options.staged === false) throw new Error('Only staged preparation is supported; use setup plan and its stage commands')
@@ -305,6 +307,10 @@ export async function createPreparationPlan(options: {envFile?: string; output: 
   }
 
   if (fs.existsSync(root) && fs.readdirSync(root).length > 0) throw new Error('setup plan requires an empty output directory')
+  // A new plan pins the timelock for good, so check it against the chain before saving. Rerunning a saved plan
+  // (above) does not repeat the check: by then the window may have moved past a funded, valid timelock.
+  await checkPlanRecoveryTimelock(spec, options.dogecoinRpc)
+
   // Publish the initial plan as one directory, so an interrupted write cannot
   // leave a nonempty output with no state from which to resume.
   fs.mkdirSync(path.dirname(root), {mode: 0o700, recursive: true})

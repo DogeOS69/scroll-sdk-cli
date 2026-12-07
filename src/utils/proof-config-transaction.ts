@@ -25,7 +25,7 @@ import {exportCoordinatorMaterializers} from './proof-image-tools.js'
 import {resolveProofIntent} from './proof-intent.js'
 import {reconcileProofKubernetes} from './proof-kubernetes-reconciler.js'
 import {parseImmutableProofImage, parseProofIdentityEnv, prepareProofMaterials} from './proof-materials.js'
-import {prepareRealProofRelease} from './proof-prepare-real.js'
+import {prepareRealProofRelease, readBridgeRedeemScriptHex} from './proof-prepare-real.js'
 import {planProofProgramPublication, publishProofProgramBundle} from './proof-program-publication.js'
 import {readProofReleasePreparation} from './proof-release-preparation.js'
 import {proofFileHash, proofRegularFile, readProofSoftwareRelease} from './proof-software-release.js'
@@ -142,7 +142,9 @@ export function prepareProofConfig(options: {
     const topologyCompiler = parseImmutableProofImage(images['dogeos-proof-topology'], 'compiler')
     // Both generations bake the deployment: mock proving still materializes for real,
     // so it needs the release identities and the coordinator's materializers.
-    const prepared = (options.prepareReal ?? prepareRealProofRelease)({deploymentDir: stage, output: '.data/preparation', protocolContext: '.data/protocol_context.json', release: 'dogeos-proof-release-v1.json', releaseSha256: selected.sha256, warn})
+    const prepared = (options.prepareReal ?? prepareRealProofRelease)({deploymentDir: stage, output: '.data/preparation', protocolContext: '.data/protocol_context.json', release: 'dogeos-proof-release-v1.json', releaseSha256: selected.sha256, warn,
+      // Core refuses a real bake of a deployment genesis without its initial Bridge redeem script.
+      ...(fs.existsSync(path.join(root, '.data/bridge.json')) ? {initialBridgeRedeemScriptHex: readBridgeRedeemScriptHex(root)} : {})})
     const preparation = readProofReleasePreparation(prepared.preparationReceipt)
     const identities = parseProofIdentityEnv(fs.readFileSync(preparation.files.identityEnv.path, 'utf8'))
     toolDir = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-config-tools-'))

@@ -45,6 +45,16 @@ function fixture(): DeploymentSpec {
   return spec
 }
 
+/** A Dogecoin RPC stub for a chain at a fixed height (testnet unless chain is given). */
+function chainAt(height: number, calls: string[] = [], chain = 'test') {
+  return async (method: string) => {
+    calls.push(method)
+    if (method === 'getblockchaininfo') return {chain}
+    if (method !== 'getblockcount') throw new Error(`unexpected ${method}`)
+    return height
+  }
+}
+
 async function rejected(run: () => Promise<unknown> | unknown, message: string): Promise<void> {
   let error: unknown
   try {await run()} catch (error_) {error = error_}
@@ -309,7 +319,7 @@ describe('resumable preparation plan', () => {
     spec.bridge.cubesigner!.publicKey = new bitcore.PrivateKey().toPublicKey().toString()
     spec.bridge.recovery.timelock = 10_000_000
     fs.writeFileSync(path.join(root, 'intent.yaml'), yaml.dump(spec))
-    const plan = await createPreparationPlan({output: deployment, sdkDirectory: sdk, spec: path.join(root, 'intent.yaml'), staged: true})
+    const plan = await createPreparationPlan({dogecoinRpc: chainAt(9_600_000), output: deployment, sdkDirectory: sdk, spec: path.join(root, 'intent.yaml'), staged: true})
     const saved = JSON.parse(fs.readFileSync(path.join(deployment, '.scrollsdk/intent.json'), 'utf8'))
     expect(saved.preparation.bridge.production.funding).to.equal('helper')
     expect(plan.steps.map(step => step.id)).not.to.include.members(['production-wallets', 'production-funding'])
@@ -328,6 +338,87 @@ describe('resumable preparation plan', () => {
     expect(broadcasts).to.equal(1)
   })
 
+  // Window for anchor h + 1 is [h + 1 + 259200, h + 1 + 525600]; the timelock below is 10_000_000.
+  function writeTimelockSpec(funding?: 'external' | 'helper'): void {
+    const spec = fixture()
+    spec.preparation!.bridge.mode = 'production'
+    spec.preparation!.bridge.production = {
+      ethereumAnchor: {blockTag: 'finalized'}, ...(funding ? {funding} : {}),
+      sequencerKeyEnv: 'DISPOSABLE_SEQUENCER_KEY', sequencerPublicKey: new bitcore.PrivateKey().toPublicKey().toString(),
+    }
+    spec.bridge.cubesigner!.publicKey = new bitcore.PrivateKey().toPublicKey().toString()
+    spec.bridge.recovery.timelock = 10_000_000
+    fs.writeFileSync(path.join(root, 'intent.yaml'), yaml.dump(spec))
+  }
+
+  const planAt = (dogecoinRpc: (method: string) => Promise<unknown>) => createPreparationPlan({dogecoinRpc, output: deployment, sdkDirectory: sdk, spec: path.join(root, 'intent.yaml'), staged: true})
+  describe('production recovery timelock at plan time', () => {
+
+    it('rejects a helper-funded timelock outside the window and saves nothing', async () => {
+      writeTimelockSpec()
+      await rejected(() => planAt(chainAt(9_740_800)), 'is below 10000001')
+      await rejected(() => planAt(chainAt(9_474_398)), 'is above 9999999')
+      await rejected(() => planAt(chainAt(9_474_398)), 'Funding could not anchor until height 9474400, 2 blocks from now; choose a height from 9733599 to 9999999')
+      await rejected(() => planAt(chainAt(9_474_397)), '3 blocks from now')
+      await rejected(() => planAt(chainAt(9_600_000, [], 'main')), 'network does not match')
+      await rejected(() => planAt(async () => {throw new AwaitingInput({message: 'Dogecoin getblockchaininfo failed'})}), 'getblockchaininfo failed')
+      expect(fs.existsSync(deployment)).to.equal(false)
+    })
+
+    for (const height of [9_740_799, 9_474_399]) {
+      it(`accepts the window boundary at height ${height}`, async () => {
+        writeTimelockSpec('helper')
+        await planAt(chainAt(height))
+        expect(fs.existsSync(path.join(deployment, '.scrollsdk/plan.json'))).to.equal(true)
+      })
+    }
+
+    it('checks only the upper bound and a future height for external funding', async () => {
+      writeTimelockSpec('external')
+      await rejected(() => planAt(chainAt(10_000_000)), 'is not above the current Dogecoin height')
+      await rejected(() => planAt(chainAt(9_474_398)), 'is above 9999999')
+      await rejected(() => planAt(chainAt(9_474_398)), 'choose a height from 9474399 to 9999999')
+      // Below the helper window: an already confirmed sequencer output keeps its own anchor.
+      await planAt(chainAt(9_999_999))
+      expect(fs.existsSync(path.join(deployment, '.scrollsdk/plan.json'))).to.equal(true)
+    })
+
+    it('does not repeat the check when a saved plan is rerun', async () => {
+      writeTimelockSpec()
+      const first = await planAt(chainAt(9_600_000))
+      const calls: string[] = []
+      expect((await planAt(chainAt(9_900_000, calls))).id).to.equal(first.id)
+      expect(calls).to.have.length(0)
+    })
+
+    it('queries dogecoin.externalRpc with its credentials by default', async () => {
+      writeTimelockSpec()
+      const spec = yaml.load(fs.readFileSync(path.join(root, 'intent.yaml'), 'utf8')) as DeploymentSpec
+      spec.dogecoin.externalRpc = {password: 'plan-pass', url: 'https://dogecoin-rpc.invalid/', username: 'plan-user'}
+      fs.writeFileSync(path.join(root, 'intent.yaml'), yaml.dump(spec))
+      const requests: {auth?: string; method: string; url: string}[] = []
+      const fetch = sinon.stub(globalThis, 'fetch').callsFake(async (url, init) => {
+        const {method} = JSON.parse(String(init!.body))
+        requests.push({auth: (init!.headers as Record<string, string>).authorization, method, url: String(url)})
+        return new Response(JSON.stringify({error: null, result: method === 'getblockchaininfo' ? {chain: 'test'} : 9_600_000}))
+      })
+      try {
+        await createPreparationPlan({output: deployment, sdkDirectory: sdk, spec: path.join(root, 'intent.yaml'), staged: true})
+      } finally {fetch.restore()}
+
+      expect(requests.map(request => request.method)).to.deep.equal(['getblockchaininfo', 'getblockcount'])
+      expect(new Set(requests.map(request => request.url))).to.deep.equal(new Set(['https://dogecoin-rpc.invalid/']))
+      expect(requests[0].auth).to.equal(`Basic ${Buffer.from('plan-user:plan-pass').toString('base64')}`)
+    })
+  })
+
+  it('does not query Dogecoin while planning a test-helper Bridge', async () => {
+    const calls: string[] = []
+    fs.writeFileSync(path.join(root, 'intent.yaml'), yaml.dump(fixture()))
+    await createPreparationPlan({dogecoinRpc: chainAt(1, calls), output: deployment, sdkDirectory: sdk, spec: path.join(root, 'intent.yaml'), staged: true})
+    expect(calls).to.have.length(0)
+  })
+
   it('executes only the selected stage and resumes both production funding handoffs without replaying earlier work', async () => {
     const spec = fixture()
     spec.preparation!.bridge.mode = 'production'
@@ -339,7 +430,7 @@ describe('resumable preparation plan', () => {
     spec.bridge.cubesigner!.publicKey = new bitcore.PrivateKey().toPublicKey().toString()
     spec.bridge.recovery.timelock = 10_000_000
     fs.writeFileSync(path.join(root, 'intent.yaml'), yaml.dump(spec))
-    const plan = await createPreparationPlan({output: deployment, sdkDirectory: sdk, spec: path.join(root, 'intent.yaml'), staged: true})
+    const plan = await createPreparationPlan({dogecoinRpc: chainAt(9_600_000), output: deployment, sdkDirectory: sdk, spec: path.join(root, 'intent.yaml'), staged: true})
     const calls: string[] = []
     let walletsFunded = false
     let bridgeFunded = false
@@ -663,8 +754,17 @@ describe('resumable preparation plan', () => {
     const calls: string[][] = []
     const exports: any[] = []
     const runner = new CommandPreparationRunner(async (_root, _step, args) => {calls.push(args)}, options => {exports.push(options); return {batchMaterializer: 'batch', chunkMaterializer: 'chunk'}})
+    const bake = plan.steps.find(step => step.id === 'proof-release-bake')!
+    await rejected(() => runner.run(bake, expanded, deployment, plan), 'redeem_script_hex')
+    const script = '14' + 'ab'.repeat(20) + '7563'
+    fs.mkdirSync(path.join(deployment, '.data'), {recursive: true})
+    fs.writeFileSync(path.join(deployment, '.data/bridge.json'), JSON.stringify({redeem_script_hex: script + 'z'}))
+    await rejected(() => runner.run(bake, expanded, deployment, plan), 'redeem_script_hex')
+    fs.writeFileSync(path.join(deployment, '.data/bridge.json'), JSON.stringify({redeem_script_hex: script.toUpperCase()}))
+    expect(calls).to.have.length(0)
     for (const id of ['proof-release-bake', 'proof-materializer-export', 'proof-worker-image-check']) await runner.run(plan.steps.find(step => step.id === id)!, expanded, deployment, plan)
     expect(calls[0]).to.include.members(['prepare-real', '.data/protocol_context.json', file])
+    expect(calls[0].slice(-2)).to.deep.equal(['--initial-bridge-redeem-script-hex', script])
     expect(exports[0].image).to.equal(release.images['proof-coordinator'])
     expect(calls[1]).to.include(release.images['prover-worker-cuda'])
     expect(calls[1]).to.include('.data/proof-release-preparation/proof-release-preparation-v1.json')

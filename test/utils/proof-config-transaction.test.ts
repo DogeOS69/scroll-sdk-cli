@@ -17,6 +17,7 @@ describe('proof configuration transaction', () => {
     fs.mkdirSync(path.join(root, 'values'))
     fs.writeFileSync(path.join(root, 'values/proof-coordinator-production.yaml'), 'image: {repository: original}\n')
     fs.writeFileSync(path.join(root, '.data/protocol_context.json'), '{}')
+    fs.writeFileSync(path.join(root, '.data/bridge.json'), JSON.stringify({redeem_script_hex: 'A914' + 'CD'.repeat(20) + '87'}))
     fs.writeFileSync(path.join(root, '.data/doge-config.toml'), 'network = "regtest"\n[proofArtifacts.s3]\nbucket="dogeos-proof-artifacts"\nregion="us-east-1"\nkeyPrefix="devnet/instance"\n')
     fs.writeFileSync(path.join(root, '.data/proof-aws.json'), JSON.stringify({
       artifactReadTransport: {publicEndpointUrl: 'https://s3.us-east-1.amazonaws.com', publicReadMode: 'existing-public-s3', publicStatus: 'operator-managed-unverified'}, artifactStore: {bucket: 'dogeos-proof-artifacts', keyPrefix: 'devnet/instance', region: 'us-east-1'},
@@ -30,6 +31,7 @@ describe('proof configuration transaction', () => {
     expect(() => prepareProofConfig({deploymentDir: root, output: 'candidate', prepareReal(options) {
       called = true
       expect(options.deploymentDir).not.to.equal(root)
+      expect(options.initialBridgeRedeemScriptHex).to.equal('a914' + 'cd'.repeat(20) + '87')
       fs.writeFileSync(path.join(options.deploymentDir, 'values/proof-coordinator-production.yaml'), 'changed: true\n')
       throw new Error('native preparation failed')
     }, release, releaseSha256: proofFileHash(release), request})).to.throw('native preparation failed')

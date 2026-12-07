@@ -35,6 +35,7 @@ import {prepareSequencerKms, productionSequencer} from './preparation-sequencer-
 import {checkProofDeployment} from './proof-deployment-check.js'
 import {exportCoordinatorMaterializers} from './proof-image-tools.js'
 import {readProofMaterials} from './proof-materials.js'
+import {readBridgeRedeemScriptHex} from './proof-prepare-real.js'
 import {readProofSoftwareRelease} from './proof-software-release.js'
 import {buildProofTopology} from './proof-topology-init.js'
 import {writeHelmValues} from './spec-helm-values.js'
@@ -222,7 +223,7 @@ export class CommandPreparationRunner implements PreparationRunner {
 
       case 'proof-release-bake': {
         const release = p.proofRelease!
-        await command(['proof-image-tools', '--action', 'prepare-real', '--release', requiredFile(root, release.manifest, 'approved proof release manifest'), '--release-sha256', release.sha256!, '--protocol-context', '.data/protocol_context.json', '--output', '.data/proof-release-preparation']); break
+        await command(['proof-image-tools', '--action', 'prepare-real', '--release', requiredFile(root, release.manifest, 'approved proof release manifest'), '--release-sha256', release.sha256!, '--protocol-context', '.data/protocol_context.json', '--output', '.data/proof-release-preparation', '--initial-bridge-redeem-script-hex', readBridgeRedeemScriptHex(root)]); break
       }
 
       case 'proof-materializer-export': {

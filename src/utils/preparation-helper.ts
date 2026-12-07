@@ -9,7 +9,7 @@ import type {Rpc} from './preparation-funding.js'
 import {bridgeSetupHelperAddress} from '../commands/setup/bridge-init.js'
 import {GENESIS_SEQUENCER_AMOUNT_SATS, MAX_RECOVERY_DELAY_BLOCKS, MIN_RECOVERY_DELAY_BLOCKS, coreHelperNetwork, recoveryTimelockBounds} from './bridge-constants.js'
 import {FEE_WALLET_KEY_ENV, feeSignerConfig, productionFeeWallet} from './preparation-fee-wallet.js'
-import {bridgeFundingMinimumSats, checkPrivateKey, fundingInput, inspectFunding, publicKeyAddress, verifyDogecoinNetwork, verifyProductionBridge} from './preparation-funding.js'
+import {bridgeFundingMinimumSats, checkPrivateKey, dogecoinRpcClient, fundingInput, inspectFunding, publicKeyAddress, verifyDogecoinNetwork, verifyProductionBridge} from './preparation-funding.js'
 import {helperSeed, usesManagedHelper} from './preparation-helper-identity.js'
 import {AwaitingInput, privateWrite, writeJson} from './preparation-io.js'
 import {productionSequencer} from './preparation-sequencer-kms.js'
@@ -31,6 +31,40 @@ export async function checkHelperRecoveryTimelock(spec: DeploymentSpec, rpc: Rpc
   const {maximum, minimum} = recoveryTimelockBounds(height + 1)
   if (spec.bridge.recovery.timelock < minimum) throw new AwaitingInput({message: `Recovery timelock must be at least ${minimum} (next possible genesis anchor plus ${MIN_RECOVERY_DELAY_BLOCKS} blocks); allow additional margin for funding delays`})
   if (spec.bridge.recovery.timelock > maximum) throw new AwaitingInput({message: `Recovery timelock must be at most ${maximum} (next possible genesis anchor plus ${MAX_RECOVERY_DELAY_BLOCKS} blocks); use a reviewed block height in a new plan`})
+}
+
+/**
+ * A saved plan pins the recovery timelock, and Core admits it only within the
+ * delay window after the genesis anchor (the sequencer funding block). A new
+ * sequencer output cannot anchor before the next block, so a timelock above the
+ * window for that block cannot be used until the chain has advanced, and, when
+ * the plan always creates a new sequencer output (helper funding), a timelock
+ * below it can never be used. External funding may reuse a sequencer output
+ * already in a block, which keeps its own anchor, so only the upper bound and a
+ * future height apply there. Reject before the plan is saved.
+ */
+export async function checkPlanRecoveryTimelock(spec: DeploymentSpec, rpc?: Rpc): Promise<void> {
+  if (spec.preparation?.bridge.mode !== 'production') return
+  rpc ??= dogecoinRpcClient(spec.dogecoin.externalRpc ?? spec.dogecoin.rpc ?? {})
+  const {timelock} = spec.bridge.recovery
+  await verifyDogecoinNetwork(spec.dogecoin.network, rpc)
+  const height = await rpc('getblockcount', [])
+  if (!Number.isSafeInteger(height) || height < 0) throw new Error('Invalid Dogecoin block height')
+  const anchor = height + 1
+  const {maximum, minimum} = recoveryTimelockBounds(anchor)
+  const external = spec.preparation?.bridge.production?.funding === 'external'
+  const range = external ? `from ${height + 1} to ${maximum}` : `from ${minimum} to ${maximum}`
+  if (timelock > maximum) {
+    const first = timelock - MAX_RECOVERY_DELAY_BLOCKS
+    throw new Error(`Recovery timelock ${timelock} is above ${maximum}: the earliest genesis anchor ${anchor} plus ${MAX_RECOVERY_DELAY_BLOCKS} blocks. Funding could not anchor until height ${first}, ${first - height} blocks from now; choose a height ${range}`)
+  }
+
+  if (external) {
+    if (timelock <= height) throw new Error(`Recovery timelock ${timelock} is not above the current Dogecoin height ${height}; choose a reviewed future block height`)
+    return
+  }
+
+  if (timelock < minimum) throw new Error(`Recovery timelock ${timelock} is below ${minimum}: the earliest genesis anchor ${anchor} plus ${MIN_RECOVERY_DELAY_BLOCKS} blocks. The window only moves up; choose a height ${range}, with margin for funding delays`)
 }
 
 export function prepareManagedHelper(root: string, spec: DeploymentSpec): void {

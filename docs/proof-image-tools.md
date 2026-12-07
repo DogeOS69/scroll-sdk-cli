@@ -27,8 +27,13 @@ scrollsdk setup proof-image-tools --action prepare-real \
   --deployment-dir . --release dogeos-proof-release-v1.json \
   --release-sha256 "$PROOF_RELEASE_SHA256" \
   --protocol-context .data/protocol_context.json \
+  --initial-bridge-redeem-script-hex "$(jq -r .redeem_script_hex .data/bridge.json)" \
   --output .data/preparation-candidate --json
 ```
+
+Core refuses a real bake of a deployment genesis without its initial Bridge
+redeem script. The staged `proof-release-bake` step passes it from
+`.data/bridge.json`, which `setup bridge-funding` writes.
 
 The CLI compares the `proof-preparation-producer` revision label with the release
 and warns on a difference, then runs the producer exactly as dogeos-core documents it:
@@ -37,7 +42,7 @@ and warns on a difference, then runs the producer exactly as dogeos-core documen
 docker run --rm --network none \
   --mount type=bind,src=<copy of protocol_context.json>,dst=/in/protocol_context.json,readonly \
   --mount type=bind,src=<staging dir>,dst=/out \
-  <producer> /in/protocol_context.json /out/artifacts
+  <producer> /in/protocol_context.json /out/artifacts <redeem script hex>
 ```
 
 Only the protocol context and a new staging directory are mounted. The

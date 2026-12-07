@@ -12,6 +12,7 @@ export default class ProofImageTools extends Command {
     'coordinator-image': Flags.string({description: 'PC image containing the matching materialize-chunk-oneshot and scroll-runtime-materializer binaries'}),
     'deployment-dir': Flags.string({default: '.'}),
     'expected-core-revision': Flags.string({description: 'Full approved core Git SHA; every selected image and compiled Worker identity must match'}),
+    'initial-bridge-redeem-script-hex': Flags.string({description: "Network's initial Bridge redeem script hex (prepare-real only)"}),
     json: Flags.boolean({default: false}),
     output: Flags.string({description: 'New output directory inside deployment-dir; existing output is never replaced', required: true}),
     'protocol-context': Flags.string({description: 'Canonical deployment protocol_context.json (prepare-real only)'}),
@@ -31,11 +32,11 @@ export default class ProofImageTools extends Command {
       if (flags.action === 'prepare-real') {
         if (!flags.release || !flags['release-sha256'] || !flags['protocol-context']) throw new Error('prepare-real requires release, release-sha256 and protocol-context')
         if (flags['worker-image'] || flags['coordinator-image'] || flags['require-real-materialization'] || flags['expected-core-revision']) throw new Error('prepare-real derives images and revision exclusively from the release manifest')
-        output.success(prepareRealProofRelease({deploymentDir: flags['deployment-dir'], output: flags.output, protocolContext: flags['protocol-context'], release: flags.release, releaseSha256: flags['release-sha256'], warn: message => output.addWarning(message)}))
+        output.success(prepareRealProofRelease({deploymentDir: flags['deployment-dir'], initialBridgeRedeemScriptHex: flags['initial-bridge-redeem-script-hex'], output: flags.output, protocolContext: flags['protocol-context'], release: flags.release, releaseSha256: flags['release-sha256'], warn: message => output.addWarning(message)}))
         return
       }
 
-      if (flags.release || flags['release-sha256'] || flags['protocol-context']) throw new Error('release flags require prepare-real')
+      if (flags.release || flags['release-sha256'] || flags['protocol-context'] || flags['initial-bridge-redeem-script-hex'] !== undefined) throw new Error('release flags require prepare-real')
       if (!flags['expected-core-revision']) throw new Error('expected-core-revision is required')
       const result = runProofImageTools({
         action: 'export',

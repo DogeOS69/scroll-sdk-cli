@@ -423,11 +423,18 @@ from a production spec. Helper funding uses a random seed saved privately in
 
 Core accepts a genesis recovery timelock only between the genesis anchor height
 plus 259,200 blocks and the anchor plus 525,600 blocks, inclusive. The anchor is
-the block that confirms the genesis sequencer output. `setup bridge-funding`
-checks the timelock against the earliest possible anchor before it asks for a
-payment or lets the helper broadcast, and against the actual anchor once the
-sequencer output is confirmed. Leave margin for funding delays: the anchor only
-moves later while the timelock stays fixed.
+the block that confirms the genesis sequencer output. A saved plan cannot change
+the timelock, so a new production `setup plan` first checks the network of
+`dogecoin.externalRpc` (or `dogecoin.rpc`), reads its height and refuses a
+timelock outside the window for the earliest possible anchor, the next block.
+With `funding: external` it checks only the upper bound and a future height,
+because a sequencer output already in a block keeps its own anchor. Planning a
+production Bridge therefore needs a reachable Dogecoin RPC; rerunning `setup plan`
+on a saved plan does not repeat the check. `setup bridge-funding` checks the
+timelock against the earliest possible anchor again before it asks for a payment
+or lets the helper broadcast, and against the actual anchor once the sequencer
+output is confirmed. Leave margin for funding delays: the anchor only moves later
+while the timelock stays fixed.
 
 The two Dogecoin wallet identities are distinct from the L2 Reth signer and the
 Ethereum DA/fee-oracle identities. With

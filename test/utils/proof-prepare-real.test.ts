@@ -59,6 +59,25 @@ describe('offline complete real preparation', () => {
     expect(fs.readdirSync(root).some(name => name.startsWith('.proof-prepare'))).to.equal(false)
   })
 
+  it('passes the initial Bridge redeem script to the producer only when given', () => {
+    const calls: string[][] = []
+    const run = runner()
+    prepareRealProofRelease({...options(), initialBridgeRedeemScriptHex: 'a914' + 'cd'.repeat(20) + '87', run(args) {calls.push(args); return run(args)}})
+    expect(calls.find(args => args[0] === 'run')!.slice(-3)).to.deep.equal(['/in/protocol_context.json', '/out/artifacts', 'a914' + 'cd'.repeat(20) + '87'])
+    calls.length = 0
+    prepareRealProofRelease({...options(), output: 'result-2', run(args) {calls.push(args); return run(args)}})
+    expect(calls.find(args => args[0] === 'run')!.at(-1)).to.equal('/out/artifacts')
+  })
+
+  for (const bad of ['', 'abc', 'A914', '0xa914', 'a9 14']) {
+    it(`rejects the redeem script ${JSON.stringify(bad)} before staging anything`, () => {
+      const calls: string[][] = []
+      expect(() => prepareRealProofRelease({...options(), initialBridgeRedeemScriptHex: bad, run(args) {calls.push(args); return ''}})).to.throw('lowercase hex')
+      expect(calls).to.have.length(0)
+      expect(fs.readdirSync(root).filter(name => name.startsWith('.proof-prepare'))).to.have.length(0)
+    })
+  }
+
   it('reports a producer and bake from another revision and records the bake', () => {
     const other = 'e'.repeat(40)
     const run = runner(out => fs.writeFileSync(path.join(out, 'bridge/worker-identity-bundle.json'), JSON.stringify({image_revision: other})))
