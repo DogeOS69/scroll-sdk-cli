@@ -186,8 +186,19 @@ class TemplateContracts(unittest.TestCase):
             for stmt in statements:
                 self.assertNotEqual(stmt["Resource"], "*")
                 if isinstance(stmt["Action"], list) and "kms:Sign" in stmt["Action"]:
-                    kms.append(stmt["Resource"])
-        self.assertEqual(len(set(kms)), 5)
+                    resources = stmt["Resource"] if isinstance(stmt["Resource"], list) else [stmt["Resource"]]
+                    self.assertNotIn("*", resources)
+                    kms.extend(resources)
+        # Five signing identities plus the optional fee-wallet key, each granted once.
+        self.assertEqual(len(kms), 6)
+        self.assertEqual(len(set(kms)), 6)
+        wp_kms = next(stmt for stmt in policies["WithdrawalProcessorRole"] if "kms:Sign" in stmt["Action"])
+        self.assertEqual(wp_kms["Resource"], [params["BridgeKeyArn"], params["FeeWalletKeyArn"]])
+        local_fee = resolved("application-roles", FeeWalletKeyArn="")
+        local_wp = render(local_fee[0]["Resources"]["WithdrawalProcessorRole"]["Properties"]["Policies"][0]["PolicyDocument"], local_fee[1], local_fee[2])["Statement"]
+        self.assertEqual(next(stmt for stmt in local_wp if "kms:Sign" in stmt["Action"])["Resource"], local_fee[1]["BridgeKeyArn"])
+        with self.assertRaises(ValueError):
+            CHECK.validate(template, filled("application-roles", FeeWalletKeyArn="*"))
         coordinator = policies["ProofCoordinatorRole"]
         self.assertIn("s3:DeleteObject", coordinator[0]["Action"])
         self.assertEqual(coordinator[1]["Condition"]["StringLike"]["s3:prefix"], [params["ProofPrefix"], params["ProofPrefix"] + "/*"])
