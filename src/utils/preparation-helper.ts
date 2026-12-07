@@ -33,8 +33,6 @@ export async function checkHelperRecoveryTimelock(spec: DeploymentSpec, rpc: Rpc
   if (spec.bridge.recovery.timelock > maximum) throw new AwaitingInput({message: `Recovery timelock must be at most ${maximum} (next possible genesis anchor plus ${MAX_RECOVERY_DELAY_BLOCKS} blocks); use a reviewed block height in a new plan`})
 }
 
-const blocks = (count: number): string => `${count} block${count === 1 ? '' : 's'}`
-
 /**
  * A saved plan pins the recovery timelock, and Core admits it only within the
  * delay window after the genesis anchor (the sequencer funding block). A new
@@ -54,17 +52,19 @@ export async function checkPlanRecoveryTimelock(spec: DeploymentSpec, rpc?: Rpc)
   if (!Number.isSafeInteger(height) || height < 0) throw new Error('Invalid Dogecoin block height')
   const anchor = height + 1
   const {maximum, minimum} = recoveryTimelockBounds(anchor)
+  const external = spec.preparation?.bridge.production?.funding === 'external'
+  const range = external ? `from ${height + 1} to ${maximum}` : `from ${minimum} to ${maximum}`
   if (timelock > maximum) {
     const first = timelock - MAX_RECOVERY_DELAY_BLOCKS
-    throw new Error(`Recovery timelock ${timelock} is above ${maximum}: the earliest genesis anchor ${anchor} plus ${MAX_RECOVERY_DELAY_BLOCKS} blocks. Funding could not anchor until height ${first}, ${blocks(first - anchor)} from now; choose a height from ${minimum} to ${maximum}`)
+    throw new Error(`Recovery timelock ${timelock} is above ${maximum}: the earliest genesis anchor ${anchor} plus ${MAX_RECOVERY_DELAY_BLOCKS} blocks. Funding could not anchor until height ${first}, ${first - height} blocks from now; choose a height ${range}`)
   }
 
-  if (spec.preparation?.bridge.production?.funding === 'external') {
+  if (external) {
     if (timelock <= height) throw new Error(`Recovery timelock ${timelock} is not above the current Dogecoin height ${height}; choose a reviewed future block height`)
     return
   }
 
-  if (timelock < minimum) throw new Error(`Recovery timelock ${timelock} is below ${minimum}: the earliest genesis anchor ${anchor} plus ${MIN_RECOVERY_DELAY_BLOCKS} blocks. The window only moves up; choose a height from ${minimum} to ${maximum}, with margin for funding delays`)
+  if (timelock < minimum) throw new Error(`Recovery timelock ${timelock} is below ${minimum}: the earliest genesis anchor ${anchor} plus ${MIN_RECOVERY_DELAY_BLOCKS} blocks. The window only moves up; choose a height ${range}, with margin for funding delays`)
 }
 
 export function prepareManagedHelper(root: string, spec: DeploymentSpec): void {

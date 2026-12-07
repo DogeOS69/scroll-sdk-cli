@@ -36,7 +36,7 @@ export default class ProofImageTools extends Command {
         return
       }
 
-      if (flags.release || flags['release-sha256'] || flags['protocol-context'] || flags['initial-bridge-redeem-script-hex']) throw new Error('release flags require prepare-real')
+      if (flags.release || flags['release-sha256'] || flags['protocol-context'] || flags['initial-bridge-redeem-script-hex'] !== undefined) throw new Error('release flags require prepare-real')
       if (!flags['expected-core-revision']) throw new Error('expected-core-revision is required')
       const result = runProofImageTools({
         action: 'export',

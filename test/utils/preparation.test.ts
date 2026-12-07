@@ -358,8 +358,8 @@ describe('resumable preparation plan', () => {
       writeTimelockSpec()
       await rejected(() => planAt(chainAt(9_740_800)), 'is below 10000001')
       await rejected(() => planAt(chainAt(9_474_398)), 'is above 9999999')
-      await rejected(() => planAt(chainAt(9_474_398)), 'Funding could not anchor until height 9474400, 1 block from now')
-      await rejected(() => planAt(chainAt(9_474_397)), '2 blocks from now')
+      await rejected(() => planAt(chainAt(9_474_398)), 'Funding could not anchor until height 9474400, 2 blocks from now; choose a height from 9733599 to 9999999')
+      await rejected(() => planAt(chainAt(9_474_397)), '3 blocks from now')
       await rejected(() => planAt(chainAt(9_600_000, [], 'main')), 'network does not match')
       await rejected(() => planAt(async () => {throw new AwaitingInput({message: 'Dogecoin getblockchaininfo failed'})}), 'getblockchaininfo failed')
       expect(fs.existsSync(deployment)).to.equal(false)
@@ -377,6 +377,7 @@ describe('resumable preparation plan', () => {
       writeTimelockSpec('external')
       await rejected(() => planAt(chainAt(10_000_000)), 'is not above the current Dogecoin height')
       await rejected(() => planAt(chainAt(9_474_398)), 'is above 9999999')
+      await rejected(() => planAt(chainAt(9_474_398)), 'choose a height from 9474399 to 9999999')
       // Below the helper window: an already confirmed sequencer output keeps its own anchor.
       await planAt(chainAt(9_999_999))
       expect(fs.existsSync(path.join(deployment, '.scrollsdk/plan.json'))).to.equal(true)

@@ -35,6 +35,7 @@ import {prepareSequencerKms, productionSequencer} from './preparation-sequencer-
 import {checkProofDeployment} from './proof-deployment-check.js'
 import {exportCoordinatorMaterializers} from './proof-image-tools.js'
 import {readProofMaterials} from './proof-materials.js'
+import {readBridgeRedeemScriptHex} from './proof-prepare-real.js'
 import {readProofSoftwareRelease} from './proof-software-release.js'
 import {buildProofTopology} from './proof-topology-init.js'
 import {writeHelmValues} from './spec-helm-values.js'
@@ -222,7 +223,7 @@ export class CommandPreparationRunner implements PreparationRunner {
 
       case 'proof-release-bake': {
         const release = p.proofRelease!
-        await command(['proof-image-tools', '--action', 'prepare-real', '--release', requiredFile(root, release.manifest, 'approved proof release manifest'), '--release-sha256', release.sha256!, '--protocol-context', '.data/protocol_context.json', '--output', '.data/proof-release-preparation', '--initial-bridge-redeem-script-hex', bridgeRedeemScriptHex(root)]); break
+        await command(['proof-image-tools', '--action', 'prepare-real', '--release', requiredFile(root, release.manifest, 'approved proof release manifest'), '--release-sha256', release.sha256!, '--protocol-context', '.data/protocol_context.json', '--output', '.data/proof-release-preparation', '--initial-bridge-redeem-script-hex', readBridgeRedeemScriptHex(root)]); break
       }
 
       case 'proof-materializer-export': {
@@ -375,12 +376,4 @@ export class CommandPreparationRunner implements PreparationRunner {
       default: {throw new Error(`Unsupported preparation step: ${step.id}`)}
     }
   }
-}
-
-/** The genesis Bridge redeem script that bridge-funding derived; Core's real bake checks it against the protocol context. */
-function bridgeRedeemScriptHex(root: string): string {
-  let script: unknown
-  try {script = (JSON.parse(fs.readFileSync(path.join(root, '.data/bridge.json'), 'utf8')) as {redeem_script_hex?: unknown}).redeem_script_hex} catch {script = undefined}
-  if (typeof script !== 'string' || !/^(?:[\da-f]{2})+$/i.test(script)) throw new Error('.data/bridge.json has no valid hex redeem_script_hex; complete bridge-funding first')
-  return script.toLowerCase()
 }

@@ -47,12 +47,13 @@ To run only the bake, use:
 scrollsdk setup proof-image-tools --action prepare-real \
   --release dogeos-proof-release-v1.json --release-sha256 <sha256> \
   --protocol-context .data/protocol_context.json \
+  --initial-bridge-redeem-script-hex "$(jq -r .redeem_script_hex .data/bridge.json)" \
   --output .data/preparation --json
 ```
 
 It compares the producer's revision label with `revision` and warns on a
 difference, then runs the producer's own entrypoint with the network off:
-`docker run --rm --network none <producer> /in/protocol_context.json /out/artifacts`.
+`docker run --rm --network none <producer> /in/protocol_context.json /out/artifacts <redeem script hex>`.
 The output is the Worker `ARTIFACT_ROOT` layout:
 
 ```text

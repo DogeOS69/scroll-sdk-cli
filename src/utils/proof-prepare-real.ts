@@ -17,6 +17,21 @@ export interface PrepareRealOptions {
   warn?: (message: string) => void
 }
 
+/** The genesis Bridge redeem script from bridge-funding's .data/bridge.json, in lowercase; Core's real bake checks it against the protocol context. */
+export function readBridgeRedeemScriptHex(root: string): string {
+  let script: unknown
+  try {script = (JSON.parse(fs.readFileSync(path.join(root, '.data/bridge.json'), 'utf8')) as {redeem_script_hex?: unknown}).redeem_script_hex} catch {script = undefined}
+  if (typeof script !== 'string' || !/^(?:[\da-f]{2})+$/i.test(script)) throw new Error('.data/bridge.json has no valid hex redeem_script_hex; complete bridge-funding first')
+  return script.toLowerCase()
+}
+
+/** The producer's optional third argument, checked before anything is staged. */
+function redeemScriptArgs(scriptHex: string | undefined): string[] {
+  if (scriptHex === undefined) return []
+  if (!/^(?:[\da-f]{2})+$/.test(scriptHex)) throw new Error('Initial Bridge redeem script must be lowercase hex')
+  return [scriptHex]
+}
+
 function docker(args: string[]): string {
   const result = spawnSync('docker', args, {encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, timeout: 3_600_000})
   if (result.error || result.status !== 0) throw new Error(`Preparation container failed: ${result.error?.message ?? result.stderr}`)
@@ -24,8 +39,7 @@ function docker(args: string[]): string {
 }
 
 export function prepareRealProofRelease(options: PrepareRealOptions): {outputDir: string; preparationReceipt: string; releaseSha256: string} {
-  const scriptHex = options.initialBridgeRedeemScriptHex
-  if (scriptHex !== undefined && !/^(?:[\da-f]{2})+$/.test(scriptHex)) throw new Error('Initial Bridge redeem script must be lowercase hex')
+  const scriptArgs = redeemScriptArgs(options.initialBridgeRedeemScriptHex)
   const root = fs.realpathSync(options.deploymentDir)
   const selected = readProofSoftwareRelease(path.resolve(root, options.release), options.releaseSha256)
   const context = proofRegularFile(path.resolve(root, options.protocolContext), 4 * 1024 * 1024)
@@ -58,7 +72,7 @@ export function prepareRealProofRelease(options: PrepareRealOptions): {outputDir
       'run', '--rm', '--cidfile', cid, '--network', 'none',
       '--mount', `type=bind,src=${path.join(stage, 'input/protocol_context.json')},dst=/in/protocol_context.json,readonly`,
       '--mount', `type=bind,src=${path.join(stage, 'output')},dst=/out`,
-      image, '/in/protocol_context.json', '/out/artifacts', ...(scriptHex ? [scriptHex] : []),
+      image, '/in/protocol_context.json', '/out/artifacts', ...scriptArgs,
     ])
     const walk = (dir: string): void => {
       for (const entry of fs.readdirSync(dir, {withFileTypes: true})) {
