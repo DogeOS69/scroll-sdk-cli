@@ -13,7 +13,7 @@ import {GENESIS_SEQUENCER_AMOUNT_SATS, MAX_RECOVERY_DELAY_BLOCKS, MIN_RECOVERY_D
 import {deployerAllocationSats} from './deployment-spec-generator.js'
 import {resolveEthereumRpc} from './ethereum-rpc-secrets.js'
 import {resolveEnvValue} from './non-interactive.js'
-import {FEE_WALLET_KEY_ENV, productionFeeWallet} from './preparation-fee-wallet.js'
+import {feeSignerConfig, productionFeeWallet} from './preparation-fee-wallet.js'
 import {AwaitingInput, localPath, privateWrite, writeJson} from './preparation-io.js'
 import {productionSequencer} from './preparation-sequencer-kms.js'
 import {assertDedicatedProposerKey, sequencingAddress} from './sequencing-two-of-two.js'
@@ -178,7 +178,7 @@ export async function prepareProductionWallets(root: string, spec: DeploymentSpe
   }}))
   privateWrite(path.join(root, '.data/output-withdrawal-processor.toml'), toml.stringify({
     bridge_address: '', bridge_script_hex: '',
-    fee_signer_key: `$ENV:${FEE_WALLET_KEY_ENV}`, genesis_sequencer_tx_hex: facts.sequencer.rawTransaction,
+    ...feeSignerConfig(feeWallet), genesis_sequencer_tx_hex: facts.sequencer.rawTransaction,
     genesis_sequencer_txid: facts.sequencer.txid, genesis_sequencer_vout: facts.sequencer.vout, network_str: spec.dogecoin.network,
     ...(sequencer.kms ? {sequencer_signer_kms: sequencer.kms} : {sequencer_signer_key: `$ENV:${policy.sequencerKeyEnv}`}),
   }))

@@ -39,7 +39,7 @@ decision about which keys and resources to reuse.
 | Template | Resources created when explicitly deployed | Existing inputs |
 | --- | --- | --- |
 | `signing-key.yaml` | One signing KMS key and alias, retained on deletion | Operator-selected alias name |
-| `application-roles.yaml` | Six application roles and Pod Identity associations (optional IRSA); fixed two-sequencer example | Five signing key ARNs, two bucket names/prefixes, EKS cluster |
+| `application-roles.yaml` | Six application roles and Pod Identity associations (optional IRSA); fixed two-sequencer example | Five signing key ARNs (plus the optional fee-wallet key), two bucket names/prefixes, EKS cluster |
 | `pod-identity-agent.yaml` | One cluster-level EKS Pod Identity Agent add-on | Existing cluster and explicitly selected compatible add-on version |
 | `vpc-cni.yaml` | The cluster's Amazon VPC CNI add-on with NetworkPolicy enforcement, retained on deletion | Existing cluster and its add-on version; usually imported, see [NetworkPolicy enforcement](#networkpolicy-enforcement) |
 | `secrets-reader-policy.yaml` | One deployment-scoped read policy attached to an existing ESO role; preserves trust/other grants | Existing role name, Secret prefix, optional Secret encryption key |
@@ -64,7 +64,10 @@ by dstack, not represented as a static EC2 instance in this pack.
 
 For the current two-sequencer topology, the five signing identities are ETH DA,
 Fee Oracle, L2 sequencer 0, L2 sequencer 1, and the Dogecoin Bridge sequencer used
-by Withdrawal Processor. P2P nodekeys and CubeSigner keys are not these KMS keys.
+by Withdrawal Processor. A sixth, optional identity holds the Dogecoin fee wallet
+in KMS instead of a local WIF (`preparation.bridge.production.feeWalletKms`); pass
+its ARN as `FeeWalletKeyArn` so the Withdrawal Processor role may sign with it.
+P2P nodekeys and CubeSigner keys are not these KMS keys.
 The optional Secrets Manager encryption key is a separate symmetric key.
 
 Do not recreate existing keys or load balancers to adopt this pack; import them
@@ -182,6 +185,7 @@ files can set `Environment=dogeos-testnet-cluster` and these `AliasName` values:
 | Sequencer 0 | `alias/testnet/dogeos-testnet-cluster/sequencer-0` |
 | Sequencer 1 | `alias/testnet/dogeos-testnet-cluster/sequencer-1` |
 | Bridge | `alias/testnet/dogeos-testnet-cluster/bridge-sequencer` |
+| Fee wallet (optional) | `alias/testnet/dogeos-testnet-cluster/fee-wallet` |
 
 Aliases are operator-selected; `alias/dogeos/` in the skeleton is only an
 example. Include the `alias/` prefix in parameter files (the KMS console omits

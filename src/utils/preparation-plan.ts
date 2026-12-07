@@ -50,12 +50,14 @@ export function preparationSteps(spec: DeploymentSpec, staged = false): Preparat
   const steps: PreparationStep[] = []
   const add = (id: string, title: string, effect: PreparationStep['effect'] = 'local', retry: PreparationStep['retry'] = 'safe') => steps.push({effect, id, retry, title})
   add('bootstrap', 'Generate configuration from pinned SDK templates')
-  if (p.bridge.mode === 'production') add('bridge-fee-wallet', 'Derive and pin the fee-wallet public identity from DOGECOIN_FEE_WALLET_KEY')
+  const feeWalletKms = p.bridge.mode === 'production' && p.bridge.production?.feeWalletKms
+  if (p.bridge.mode === 'production') add('bridge-fee-wallet', feeWalletKms ? 'Pin the fee-wallet public identity read from its KMS key' : 'Derive and pin the fee-wallet public identity from DOGECOIN_FEE_WALLET_KEY')
   const workloadRoles = usesWorkloadRoles(spec)
   if (spec.infrastructure?.provider === 'aws') add('aws-resources', 'Read external resource metadata for production values', 'read')
   add('identities', 'Prepare declared service identities and deployment account', JSON.stringify(spec.identities ?? {}).includes('aws_kms') ? 'read' : 'local')
   if (p.proofAws) add('proof-aws', 'Read proof bucket and Secret references', 'read')
   if (p.bridge.production?.sequencerKms) add('bridge-sequencer-kms', 'Read and pin the existing Bridge signing identity', 'read')
+  if (feeWalletKms) add('bridge-fee-wallet-kms', 'Read and pin the existing fee-wallet KMS key', 'read')
   const dstack = spec.dstackController && spec.dstackController.enabled !== false
   if (dstack && dstackAwsIntent(spec)) add('dstack-aws', 'Read the external dstack controller role', 'read')
   if (dstack && spec.capacityManager?.connection?.mode === 'existing-alb') add('dstack-network', 'Read the existing private dstack endpoint', 'read')
@@ -193,7 +195,19 @@ export function validatePreparation(spec: DeploymentSpec): void {
       throw new Error('Production Bridge requires ethereumAnchor.blockTag: finalized or explicit blockNumber and transactionIndex')
     }
 
-    if ('feeWalletPublicKey' in policy || 'feeWalletKeyEnv' in policy) throw new Error('Remove feeWalletPublicKey and feeWalletKeyEnv from spec; apply derives the fee-wallet identity from DOGECOIN_FEE_WALLET_KEY in deployment.env')
+    if ('feeWalletPublicKey' in policy || 'feeWalletKeyEnv' in policy) throw new Error('Remove feeWalletPublicKey and feeWalletKeyEnv from spec; apply derives the fee-wallet identity from DOGECOIN_FEE_WALLET_KEY in deployment.env or from feeWalletKms')
+    if (policy.feeWalletKms !== undefined) {
+      const kms = policy.feeWalletKms as unknown as Record<string, unknown>
+      if (!kms || typeof kms !== 'object' || Array.isArray(kms) || Object.keys(kms).some(key => !['action', 'awsProfile', 'keyId', 'region'].includes(key))) throw new Error('feeWalletKms accepts only action, keyId, region and awsProfile')
+      if (kms.action !== 'reuse') throw new Error('Prepare the fee-wallet KMS key externally; feeWalletKms.action must be reuse')
+      if (typeof kms.keyId !== 'string' || !kms.keyId.trim()) throw new Error('feeWalletKms reuse requires keyId')
+      if (kms.region !== undefined && (typeof kms.region !== 'string' || !kms.region.trim())) throw new Error('feeWalletKms.region must not be empty')
+      if (spec.infrastructure.provider !== 'aws' || !spec.infrastructure.aws?.region || !spec.infrastructure.aws.eksClusterName) throw new Error('Fee-wallet KMS requires AWS region and an existing EKS cluster')
+      if (policy.sequencerKms?.keyId && policy.sequencerKms.keyId.trim() === String(kms.keyId).trim()) throw new Error('The fee wallet and the Bridge sequencer must use different KMS keys')
+      // The withdrawal-processor role is bound through the Bridge KMS or proof store preparation.
+      if (!policy.sequencerKms && !p.proofAws) throw new Error('feeWalletKms needs the withdrawal-processor workload role; select sequencerKms or proofAws as well')
+    }
+
     publicKey(spec.bridge.cubesigner?.publicKey)
     if (policy.sequencerKms) {
       const kms = policy.sequencerKms

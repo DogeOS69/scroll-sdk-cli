@@ -22,7 +22,7 @@ import {prepareAwsRoles} from './preparation-aws-roles.js'
 import {prepareCubesignerPolicy} from './preparation-cubesigner-policy.js'
 import {awaitDeploymentKitPublication, exportPreparationDeploymentKit} from './preparation-deployment-kit.js'
 import {bindPreparedDstackAws, prepareDstackAws} from './preparation-dstack-aws.js'
-import {productionFeeWallet} from './preparation-fee-wallet.js'
+import {feeWalletKmsIntent, prepareFeeWalletKms, productionFeeWallet} from './preparation-fee-wallet.js'
 import {checkPrivateKey, dogecoinRpc, prepareEthereumAnchor, prepareHelperFunding, prepareProductionBridgeFunding, prepareProductionWallets} from './preparation-funding.js'
 import {prepareLocalGenesis} from './preparation-genesis.js'
 import {prepareGrafanaAdmin} from './preparation-grafana.js'
@@ -85,7 +85,7 @@ export class CommandPreparationRunner implements PreparationRunner {
   async run(step: PreparationStep, spec: DeploymentSpec, root: string, plan: PreparationPlan): Promise<void> {
     const p = spec.preparation!
     const command = (args: string[], environment?: Record<string, string>) => this.invoke(root, step.id, args, {
-      ...(usesManagedHelper(spec) && fs.existsSync(path.join(root, '.data/bridge-helper-seed')) && !process.env.DOGECOIN_FEE_WALLET_KEY ? {DOGECOIN_FEE_WALLET_KEY: helperFeeWalletWif(root, spec)} : {}),
+      ...(usesManagedHelper(spec) && !feeWalletKmsIntent(spec) && fs.existsSync(path.join(root, '.data/bridge-helper-seed')) && !process.env.DOGECOIN_FEE_WALLET_KEY ? {DOGECOIN_FEE_WALLET_KEY: helperFeeWalletWif(root, spec)} : {}),
       ...environment,
     })
     const bridgeArgs = ['-N', '--image', p.bridge.image, '--ethereum-da-probe', 'direct', ...(p.bridge.mode === 'production' ? ['--production'] : [])]
@@ -111,6 +111,8 @@ export class CommandPreparationRunner implements PreparationRunner {
       }
 
       case 'bridge-sequencer-kms': {prepareSequencerKms(root, spec); break}
+
+      case 'bridge-fee-wallet-kms': {prepareFeeWalletKms(root, spec); break}
 
       case 'aws-roles': {prepareAwsRoles(root, spec); break}
 

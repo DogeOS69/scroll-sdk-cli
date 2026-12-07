@@ -13,7 +13,7 @@ import {promisify} from 'node:util'
 
 import type {DeploymentSpec} from '../../src/types/deployment-spec.js'
 
-import {FEE_WALLET_KEY_ENV, productionFeeWallet} from '../../src/utils/preparation-fee-wallet.js'
+import {FEE_WALLET_KEY_ENV, feeWalletKmsIntentHash, productionFeeWallet} from '../../src/utils/preparation-fee-wallet.js'
 import {assertHelperFundingImage, bindManagedHelperWallets, checkHelperRecoveryTimelock, helperFundingAmount, prepareManagedHelper, prepareManagedHelperFunding, verifyManagedHelperFunding} from '../../src/utils/preparation-helper.js'
 import {helperFeeWalletWif, helperSeed} from '../../src/utils/preparation-helper-identity.js'
 import {AwaitingInput, digest, privateWrite, writeJson} from '../../src/utils/preparation-io.js'
@@ -269,6 +269,29 @@ describe('managed helper funding', () => {
     expect(bound.fee_signer_key).to.equal('$ENV:DOGECOIN_FEE_WALLET_KEY')
     writeJson(path.join(root, '.data/output-test-data.json'), {...data, sequencer_utxo_vout: 1})
     expect(() => bindManagedHelperWallets(root, spec)).to.throw('identities')
+  })
+
+  it('funds a KMS fee wallet through the helper and binds [fee_signer_kms] instead of a seed-derived WIF', () => {
+    const feeKms = {action: 'reuse' as const, keyId: 'nonfunctional-fee-key'}
+    spec.preparation!.bridge.production!.feeWalletKms = feeKms
+    const feePublicKey = publicKey()
+    const feeKeyArn = 'arn:aws:kms:us-east-1:111111111111:key/nonfunctional-fee-key'
+    writeJson(path.join(root, '.data/bridge-fee-wallet-kms.json'), {intentHash: feeWalletKmsIntentHash(spec), keyArn: feeKeyArn, publicKey: feePublicKey, region: 'us-east-1', schema: 'dogeos/bridge-fee-wallet-kms/v1'})
+    prepareManagedHelper(root, spec)
+    const config: any = toml.parse(fs.readFileSync(path.join(root, '.data/setup_defaults.toml'), 'utf8'))
+    expect(config.fee_wallet_pubkey).to.equal(feePublicKey)
+    const fee = productionFeeWallet(root, spec)
+    expect(fee.address).to.equal(new bitcore.PublicKey(feePublicKey).toAddress(bitcore.Networks.regtest).toString())
+    const key = JSON.parse(fs.readFileSync(path.join(root, '.data/bridge-sequencer-kms.json'), 'utf8')).publicKey
+    const data = {fee_wallet_address: fee.address, sequencer_address: new bitcore.PublicKey(key).toAddress(bitcore.Networks.regtest).toString(), sequencer_utxo_txid: 'a'.repeat(64), sequencer_utxo_vout: 0}
+    writeJson(path.join(root, '.data/output-test-data.json'), data)
+    const output = path.join(root, '.data/output-withdrawal-processor.toml')
+    privateWrite(output, toml.stringify({fee_signer_key: 'NONFUNCTIONAL_CORE_PLACEHOLDER', genesis_sequencer_txid: data.sequencer_utxo_txid, genesis_sequencer_vout: 0}))
+    bindManagedHelperWallets(root, spec)
+    const bound: any = toml.parse(fs.readFileSync(output, 'utf8'))
+    expect(bound.fee_signer_kms).to.deep.equal({expected_pubkey: feePublicKey, key_id: feeKeyArn, region: 'us-east-1'})
+    expect(bound.fee_signer_address).to.equal(fee.address)
+    expect(bound).not.to.have.property('fee_signer_key')
   })
 })
 
