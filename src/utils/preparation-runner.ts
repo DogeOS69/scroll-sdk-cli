@@ -381,6 +381,6 @@ export class CommandPreparationRunner implements PreparationRunner {
 function bridgeRedeemScriptHex(root: string): string {
   let script: unknown
   try {script = (JSON.parse(fs.readFileSync(path.join(root, '.data/bridge.json'), 'utf8')) as {redeem_script_hex?: unknown}).redeem_script_hex} catch {script = undefined}
-  if (typeof script !== 'string' || !/^(?:[\da-f]{2})+$/.test(script)) throw new Error('.data/bridge.json has no valid lowercase hex redeem_script_hex; complete bridge-funding first')
-  return script
+  if (typeof script !== 'string' || !/^(?:[\da-f]{2})+$/i.test(script)) throw new Error('.data/bridge.json has no valid hex redeem_script_hex; complete bridge-funding first')
+  return script.toLowerCase()
 }

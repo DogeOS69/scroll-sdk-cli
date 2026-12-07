@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import type {DeploymentSpec} from '../types/deployment-spec.js'
+import type {Rpc} from './preparation-funding.js'
 
 import {resolveBridgeGenesisImage} from '../commands/setup/bridge-init.js'
 import {resolveCapacityManager} from './capacity-manager.js'
@@ -18,7 +19,6 @@ import {feeVaultRecipientHash} from './fee-vault-recipient.js'
 import {usesWorkloadRoles} from './preparation-aws-roles.js'
 import {needsPreparationPolicy} from './preparation-cubesigner-policy.js'
 import {dstackAwsIntent} from './preparation-dstack-aws.js'
-import {type Rpc, dogecoinRpcClient} from './preparation-funding.js'
 import {checkPlanRecoveryTimelock} from './preparation-helper.js'
 import {usesManagedHelper} from './preparation-helper-identity.js'
 import {AwaitingInput, digest, loadPreparationEnv, localPath, privateWrite, writeJson} from './preparation-io.js'
@@ -293,11 +293,6 @@ export async function createPreparationPlan(options: {dogecoinRpc?: Rpc; envFile
   const validation = validateDeploymentSpec(spec)
   if (!validation.valid) throw new Error(`Invalid spec fields: ${validation.errors.map(e => `${e.path} (${e.code})`).join(', ')}`)
   validatePreparation(spec)
-  // The timelock cannot change after the plan is saved; check it against the chain first.
-  if (spec.preparation?.bridge.mode === 'production') {
-    await checkPlanRecoveryTimelock(spec.bridge.recovery.timelock, options.dogecoinRpc ?? dogecoinRpcClient(spec.dogecoin.externalRpc ?? spec.dogecoin.rpc ?? {}))
-  }
-
   planSpecBootstrap(spec, options.sdkDirectory)
   const root = path.resolve(options.output)
   if (fs.existsSync(root) && fs.lstatSync(root).isSymbolicLink()) throw new Error('Deployment root cannot be a symlink')
@@ -312,6 +307,10 @@ export async function createPreparationPlan(options: {dogecoinRpc?: Rpc; envFile
   }
 
   if (fs.existsSync(root) && fs.readdirSync(root).length > 0) throw new Error('setup plan requires an empty output directory')
+  // A new plan pins the timelock for good, so check it against the chain before saving. Rerunning a saved plan
+  // (above) does not repeat the check: by then the window may have moved past a funded, valid timelock.
+  await checkPlanRecoveryTimelock(spec, options.dogecoinRpc)
+
   // Publish the initial plan as one directory, so an interrupted write cannot
   // leave a nonempty output with no state from which to resume.
   fs.mkdirSync(path.dirname(root), {mode: 0o700, recursive: true})
