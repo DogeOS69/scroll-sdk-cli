@@ -99,6 +99,26 @@ describe('CloudFormation references to operator spec', () => {
     expect(read().identities.sequencers[0].signer.kms.keyId).eq(arn('key/s1'))
   })
 
+  it('imports a fee-wallet signing key into the production Bridge intent', () => {
+    add('signing-key', {KeyArn: arn('key/bridge')}, {identity: 'bridge'})
+    add('signing-key', {KeyArn: arn('key/fee')}, {identity: 'feeWallet'})
+    save(); run({write: true})
+    expect(read().preparation.bridge.production.sequencerKms).deep.eq({action: 'reuse', keyId: arn('key/bridge'), region})
+    expect(read().preparation.bridge.production.feeWalletKms).deep.eq({action: 'reuse', keyId: arn('key/fee'), region})
+    expect(read().identities).not.to.have.property('feeWallet')
+  })
+
+  it('imports the optional fee-wallet output of a combined signing stack only when present', () => {
+    add('signing-identities', Object.fromEntries(['EthDa', 'FeeOracle', 'Sequencer0', 'Sequencer1', 'Bridge', 'FeeWallet'].map(k => [`${k}KeyArn`, arn(`key/${k}`)])))
+    save(); run({write: true})
+    expect(read().preparation.bridge.production.feeWalletKms.keyId).eq(arn('key/FeeWallet'))
+    sources = []
+    delete spec.preparation.bridge.production
+    add('signing-identities', Object.fromEntries(['EthDa', 'FeeOracle', 'Sequencer0', 'Sequencer1', 'Bridge'].map(k => [`${k}KeyArn`, arn(`key/${k}`)])))
+    save(); run({write: true})
+    expect(read().preparation.bridge.production).not.to.have.property('feeWalletKms')
+  })
+
   it('selects prefixed outputs from stacks holding several target groups or NLBs', () => {
     spec.bootnodePublicP2p.push({enabled: true, index: 0, mode: 'existing'})
     spec.infrastructure.aws.alb.bindings.portal2 = {endpoint: 'public', serviceRef: {name: 'portal2', port: 80}}

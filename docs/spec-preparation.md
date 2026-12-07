@@ -113,7 +113,7 @@ the spec's environment references even when a later step would not use them.
 | `DEPLOYER_PRIVATE_KEY` | Optional `accounts.deployer.privateKey` import | EVM private key: `0x` followed by 64 hexadecimal characters. The CLI derives the deployer address. |
 | `DOGECOIN_EXTERNAL_RPC_USERNAME`, `DOGECOIN_EXTERNAL_RPC_PASSWORD` | `dogecoin.externalRpc` | Credentials for the RPC reached by the operator. |
 | `DOGECOIN_CLUSTER_RPC_USERNAME`, `DOGECOIN_CLUSTER_RPC_PASSWORD` | `dogecoin.clusterRpc` | Credentials used by deployed services. |
-| `DOGECOIN_FEE_WALLET_KEY` | Optional with helper funding; required with external funding | Compressed Dogecoin WIF for the selected network. Omit for a helper-derived local fee wallet. Fee-wallet KMS is not supported by beta.6-kms. |
+| `DOGECOIN_FEE_WALLET_KEY` | Optional with helper funding; required with external funding unless `feeWalletKms` is selected | Compressed Dogecoin WIF for the selected network. Omit for a helper-derived local fee wallet, and always omit it with `preparation.bridge.production.feeWalletKms`. |
 | `DOGECOIN_SEQUENCER_KEY` | Optional local Bridge `sequencerKeyEnv` | Omit when selecting `sequencerKms`; local mode requires the matching `sequencerPublicKey`. |
 | `SEQUENCER_SIGNING_KEY` | Optional `identities.sequencers[0].signer.privateKeyEnv` import | L2 Reth signer private key, distinct from the Dogecoin sequencer key. Omit for create/KMS. |
 | `VASTAI_API_KEY` | `preparation.dstack.vastaiApiKeyEnv` | Vast.ai key string; no separate credential file is needed. |
@@ -395,8 +395,10 @@ preparation:
     production:
       funding: helper # Default for new plans; requires a reviewed fixed Core helper image.
       sequencerKms: {action: reuse, keyId: alias/dogeos/ENV/bridge-sequencer}
-      # Optional: DOGECOIN_FEE_WALLET_KEY in deployment.env preserves an existing wallet.
-      # Otherwise Core derives it from a private, deployment-specific helper seed.
+      # Optional: hold the fee wallet in KMS (Core v0.3.0-beta.10 or later).
+      # feeWalletKms: {action: reuse, keyId: alias/dogeos/ENV/fee-wallet}
+      # Without it, DOGECOIN_FEE_WALLET_KEY in deployment.env preserves an existing wallet;
+      # otherwise Core derives it from a private, deployment-specific helper seed.
       ethereumAnchor:
         blockTag: finalized
   proofMaterials:
@@ -453,11 +455,35 @@ Runtime native TOML receives `[sequencer_signer_kms]` with `key_id`, `region` an
 Core may rewrite its construction manifest during funding; the CLI restores the
 pinned KMS backend after both helper actions and never invents a sequencer WIF.
 
-The image was checked against OCI source revision
-`7a9bc0761f4b35e7c32fcdfbcc491294471d826b`: only sequencing supports KMS.
-The fee wallet still requires a local key. Plan makes no KMS calls; `setup aws` reads and pins
-the declared KMS keys. AWS access and runtime signing require a live
-deployment test in addition to the local adapter tests.
+### Fee wallet in KMS
+
+Core v0.3.0-beta.10 and later sign fee inputs with an AWS KMS key
+(`[fee_signer_kms]`). Select it with
+`feeWalletKms: {action: reuse, keyId: <key ARN or alias>}` (optional `region`,
+`awsProfile`), next to `sequencerKms` or `preparation.proofAws`, which bind the
+withdrawal-processor workload role. Create the key with the pack's
+`signing-key.yaml` and pass its ARN to `application-roles.yaml` as
+`FeeWalletKeyArn`, which grants that role `kms:Sign` and `kms:GetPublicKey` on
+it. The key must differ from the Bridge sequencer key.
+
+`setup aws` reads the key once (`ECC_SECG_P256K1`, `SIGN_VERIFY`, enabled) and
+pins its ARN and compressed public key in `.data/bridge-fee-wallet-kms.json`;
+`bridge-funding` derives the funding address from that public key and pins it
+in `.data/bridge-fee-wallet.json` like a local wallet, so resume still refuses a
+different wallet. Do not set `DOGECOIN_FEE_WALLET_KEY` at the same time. Helper
+funding pays the ten fee-wallet outputs to the KMS address instead of a
+seed-derived key. Native TOML receives `[fee_signer_kms]` and
+`fee_signer_address`; the fee WIF is absent from generated Secrets and the
+ExternalSecret. Withdrawal-processor startup signs one throwaway spend, so a
+missing grant fails at startup rather than at the first withdrawal.
+
+Moving a running deployment from a local fee key to KMS is a fee-wallet
+replacement with a sweep (Core `docs/runbooks/fee-wallet-replacement.md`), not a
+spec edit on resume.
+
+Plan makes no KMS calls; `setup aws` reads and pins the declared KMS keys. AWS
+access and runtime signing require a live deployment test in addition to the
+local adapter tests.
 
 ## Production funding and resume
 
@@ -482,9 +508,9 @@ With a compatible image, the operator sequence is:
 
 1. Run `scrollsdk setup bridge-funding`. The CLI keeps the KMS/local sequencer,
    TEE, attestation and recovery identities selected by the spec. It supplies
-   their public keys to Core. For the fee wallet, an existing
-   `DOGECOIN_FEE_WALLET_KEY` is preserved; otherwise Core derives a local key
-   from the saved helper seed. No private Bridge keys are generated by helper.
+   their public keys to Core. For the fee wallet, a `feeWalletKms` key or an
+   existing `DOGECOIN_FEE_WALLET_KEY` is preserved; otherwise Core derives a
+   local key from the saved helper seed. No private Bridge keys are generated by helper.
 2. Send the displayed amount to the displayed helper P2PKH address. This is an
    ordinary payment; the operator does not construct an OP_RETURN. The requested
    amount includes sequencer funding, ten fee-wallet outputs, bridge funding and
@@ -520,8 +546,9 @@ With a compatible image, the operator sequence is:
    window, because its seed is the 2-of-2 from the start.
 
 Keep `.data/bridge-helper-seed` private and backed up: it controls helper change
-and, when no external fee key was supplied, the fee wallet. Generated runtime
-Secrets contain the fee-wallet WIF and follow the normal `upload-secrets` path;
+and, when no external or KMS fee key was supplied, the fee wallet. Generated
+runtime Secrets contain the fee-wallet WIF, unless it is in KMS, and follow the
+normal `upload-secrets` path;
 the helper seed is not uploaded as a runtime Secret. Changing or removing the
 original wallet identity on resume is rejected.
 
@@ -676,7 +703,7 @@ belong to the external infrastructure templates. Format/required-field checks,
 provider read errors and preservation of a previously pinned public identity
 remain CLI responsibilities. Historical roles are referenced without takeover.
 
-Use `action: reuse` and `kms.keyId` for AWS signing identities and the Bridge key.
+Use `action: reuse` and `kms.keyId` for AWS signing identities, and `keyId` for the Bridge key and the optional fee-wallet key.
 An ARN, key ID or existing alias may identify the key; the resolved ARN/public key
 is pinned and an alias retargeting cannot silently rotate a prepared identity.
 Local nodekeys and local accounts may still be generated during this stage.

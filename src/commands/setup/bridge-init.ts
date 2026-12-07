@@ -22,7 +22,7 @@ import { CliExitError, JsonOutputContext } from '../../utils/json-output.js'
 import {assertHelperFundingImage, bindManagedHelperWallets} from '../../utils/preparation-helper.js'
 import {privateWrite} from '../../utils/preparation-io.js'
 import { protocolIdSidecarPath } from '../../utils/signer-policy-derivation.js'
-import {withdrawalSequencerKms} from '../../utils/withdrawal-signers.js'
+import {withdrawalFeeKms, withdrawalSequencerKms} from '../../utils/withdrawal-signers.js'
 
 type BridgeInitStep = '1-prepare' | '2-setup' | '3-bridge-info' | '4-fund' | '5-protocol-context' | 'all'
 
@@ -1289,7 +1289,8 @@ export class BridgeInitCommand extends Command {
 
     const parsedWithdrawal = toml.parse(fs.readFileSync(paths.withdrawalProcessorTomlPath, 'utf8'))
     const withdrawalProcessorToml = (this.managedHelperWallets ? resolveEnvRefs(parsedWithdrawal) : parsedWithdrawal) as any
-    const feeSignerKey = this.getRequiredStringValue(
+    const feeKms = withdrawalFeeKms(withdrawalProcessorToml)
+    const feeSignerKey = feeKms ? undefined : this.getRequiredStringValue(
       withdrawalProcessorToml,
       'fee_signer_key',
       paths.withdrawalProcessorTomlPath
@@ -1305,9 +1306,11 @@ export class BridgeInitCommand extends Command {
     const existingContent = fs.existsSync(paths.withdrawalProcessorSecretPath)
       ? fs.readFileSync(paths.withdrawalProcessorSecretPath, 'utf8')
       : ''
-    const sourceContent = kms ? existingContent.split('\n').filter(line => !/^\s*(?:export\s+)?DOGEOS_WITHDRAWAL_SEQUENCER_SIGNER_KEY\s*=/.test(line)).join('\n') : existingContent
+    // A KMS-backed key has no WIF; drop any stale local value so Core never sees both backends.
+    const removed = [...(kms ? ['DOGEOS_WITHDRAWAL_SEQUENCER_SIGNER_KEY'] : []), ...(feeKms ? ['DOGEOS_WITHDRAWAL_FEE_SIGNER_KEY'] : [])]
+    const sourceContent = existingContent.split('\n').filter(line => !removed.some(name => new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=`).test(line))).join('\n')
     const nextContent = this.upsertEnvValues(sourceContent, {
-      DOGEOS_WITHDRAWAL_FEE_SIGNER_KEY: feeSignerKey,
+      ...(feeSignerKey ? {DOGEOS_WITHDRAWAL_FEE_SIGNER_KEY: feeSignerKey} : {}),
       ...(sequencerSignerKey ? {DOGEOS_WITHDRAWAL_SEQUENCER_SIGNER_KEY: sequencerSignerKey} : {}),
     })
     privateWrite(paths.withdrawalProcessorSecretPath, nextContent)

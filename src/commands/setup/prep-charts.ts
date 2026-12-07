@@ -94,7 +94,7 @@ import {
   stripMigratedWithdrawalEnv,
   withdrawalMigratesSequencerTwoOfTwo,
 } from '../../utils/withdrawal-config.js'
-import {reconcileWithdrawalSignerValues, withdrawalSequencerKms} from '../../utils/withdrawal-signers.js'
+import {reconcileWithdrawalSignerValues, withdrawalFeeKms, withdrawalSequencerKms} from '../../utils/withdrawal-signers.js'
 import {
   RETH_BOOTNODE_NODEKEY_ENV,
   type ResolvedBootnodeRethConfig,
@@ -3047,6 +3047,13 @@ export default class SetupPrepCharts extends Command {
             updated = true
           }
         } else deletePaths.push(['sequencer_signer_kms'])
+        // The fee key in KMS signs through the same workload role; its WIF override must not survive.
+        const feeKms = withdrawalFeeKms(this.withdrawalProcessorConfig)
+        if (feeKms) {
+          facts.fee_signer_kms = feeKms
+          facts.fee_signer_address = this.withdrawalProcessorConfig.fee_signer_address
+          deletePaths.push(['fee_signer_key'])
+        } else deletePaths.push(['fee_signer_kms'])
         if (reconcileWithdrawalSignerValues(productionYaml, this.withdrawalProcessorConfig)) updated = true
         const mergedSource = mergeWithdrawalManagedDeploymentBlock(previousSource, facts, {
           deletePaths,

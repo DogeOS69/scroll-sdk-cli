@@ -126,15 +126,16 @@ export function importAwsSpec(options: {manifest: string; profile?: string; read
     const put = (parts: Array<number | string>, key: string, resource?: string): void => set(parts, get(key, resource))
     const key = (identity: string, output: string, index?: number): void => {
       let base: Array<number | string>
-      if (identity === 'bridge') {
+      if (identity === 'bridge' || identity === 'feeWallet') {
         if (spec.preparation?.bridge?.mode !== 'production') throw new Error('Bridge KMS import requires production Bridge intent')
-        base = ['preparation', 'bridge', 'production', 'sequencerKms']
+        base = ['preparation', 'bridge', 'production', identity === 'bridge' ? 'sequencerKms' : 'feeWalletKms']
       } else if (identity === 'sequencer') base = ['identities', 'sequencers', indexed(spec.identities?.sequencers, index!, 'identities.sequencers'), 'signer']
       else if (['ethDaSubmitter', 'feeOracle'].includes(identity)) base = ['identities', identity]
       else throw new Error('Unsupported signing identity')
       set([...base, 'action'], 'reuse')
-      if (identity !== 'bridge') set([...base, 'backend'], 'aws_kms')
-      const kms = identity === 'bridge' ? base : [...base, 'kms']
+      const bridgeKey = identity === 'bridge' || identity === 'feeWallet'
+      if (!bridgeKey) set([...base, 'backend'], 'aws_kms')
+      const kms = bridgeKey ? base : [...base, 'kms']
       put([...kms, 'keyId'], output, 'kms:key/')
       set([...kms, 'region'], aws.region)
     }
@@ -163,6 +164,8 @@ export function importAwsSpec(options: {manifest: string; profile?: string; read
       case 'signing-identities': {
         key('ethDaSubmitter', 'EthDaKeyArn'); key('feeOracle', 'FeeOracleKeyArn')
         key('sequencer', 'Sequencer0KeyArn', 0); key('sequencer', 'Sequencer1KeyArn', 1); key('bridge', 'BridgeKeyArn')
+        // Optional: deployments that keep the fee wallet as a local WIF have no such output.
+        if (outputs.FeeWalletKeyArn) key('feeWallet', 'FeeWalletKeyArn')
         break
       }
 

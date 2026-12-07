@@ -8,7 +8,7 @@ import type {Rpc} from './preparation-funding.js'
 
 import {bridgeSetupHelperAddress} from '../commands/setup/bridge-init.js'
 import {GENESIS_SEQUENCER_AMOUNT_SATS, MAX_RECOVERY_DELAY_BLOCKS, MIN_RECOVERY_DELAY_BLOCKS, coreHelperNetwork, recoveryTimelockBounds} from './bridge-constants.js'
-import {FEE_WALLET_KEY_ENV, productionFeeWallet} from './preparation-fee-wallet.js'
+import {FEE_WALLET_KEY_ENV, feeSignerConfig, productionFeeWallet} from './preparation-fee-wallet.js'
 import {bridgeFundingMinimumSats, checkPrivateKey, fundingInput, inspectFunding, publicKeyAddress, verifyDogecoinNetwork, verifyProductionBridge} from './preparation-funding.js'
 import {helperSeed, usesManagedHelper} from './preparation-helper-identity.js'
 import {AwaitingInput, privateWrite, writeJson} from './preparation-io.js'
@@ -57,7 +57,7 @@ export function prepareManagedHelper(root: string, spec: DeploymentSpec): void {
     timelock: spec.bridge.recovery.timelock, watch_derived_addresses_in_wallet: false,
   })
   // Omission deliberately asks Core to derive this wallet from the helper seed.
-  if (process.env[FEE_WALLET_KEY_ENV]) config.fee_wallet_pubkey = fee.publicKey
+  if (fee.kms || process.env[FEE_WALLET_KEY_ENV]) config.fee_wallet_pubkey = fee.publicKey
   else delete config.fee_wallet_pubkey
   helperFundingAmount(config) // Reject invalid budgets before asking for a payment.
   privateWrite(path.join(root, '.data/setup_defaults.toml'), toml.stringify(config))
@@ -114,7 +114,8 @@ export function bindManagedHelperWallets(root: string, spec: DeploymentSpec): vo
   if (data.sequencer_address !== publicKeyAddress(sequencer.publicKey, spec.dogecoin.network) || data.fee_wallet_address !== fee.address || data.sequencer_utxo_vout !== 0) throw new Error('Core helper output identities do not match the prepared deployment')
   const config = readToml(root, 'output-withdrawal-processor.toml')
   if (config.genesis_sequencer_txid !== data.sequencer_utxo_txid || config.genesis_sequencer_vout !== 0) throw new Error('Core helper manifests disagree on the sequencer outpoint')
-  config.fee_signer_key = `$ENV:${FEE_WALLET_KEY_ENV}`
+  for (const field of ['fee_signer_address', 'fee_signer_key', 'fee_signer_kms']) delete config[field]
+  Object.assign(config, feeSignerConfig(fee))
   if (sequencer.kms) {config.sequencer_signer_kms = sequencer.kms; delete config.sequencer_signer_key}
   else {checkPrivateKey(sequencer.publicKey, policy.sequencerKeyEnv!); config.sequencer_signer_key = `$ENV:${policy.sequencerKeyEnv}`}
 

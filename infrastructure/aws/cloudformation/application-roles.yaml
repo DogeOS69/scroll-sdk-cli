@@ -40,6 +40,11 @@ Parameters:
     Type: String
     Description: Existing Dogecoin Bridge sequencer signing key.
     AllowedPattern: arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]+
+  FeeWalletKeyArn:
+    Type: String
+    Description: Optional existing Dogecoin fee-wallet signing key (withdrawal processor [fee_signer_kms]). Empty keeps the fee wallet as a local key.
+    AllowedPattern: ^$|arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]+
+    Default: ''
   ArchiveBucketName:
     Type: String
     Description: Existing DA archive bucket; never created or modified.
@@ -550,7 +555,11 @@ Resources:
             - kms:GetPublicKey
             - kms:Sign
             Resource:
-              Ref: BridgeKeyArn
+              Fn::If:
+              - HasFeeWalletKey
+              - - Ref: BridgeKeyArn
+                - Ref: FeeWalletKeyArn
+              - Ref: BridgeKeyArn
           - Effect: Allow
             Action:
             - s3:GetObject
@@ -830,6 +839,11 @@ Conditions:
     Fn::Equals:
     - Ref: WorkloadIdentity
     - pod-identity
+  HasFeeWalletKey:
+    Fn::Not:
+    - Fn::Equals:
+      - Ref: FeeWalletKeyArn
+      - ''
 Rules:
   IdentityParameters:
     Assertions:

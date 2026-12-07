@@ -19,6 +19,16 @@ export interface PreparationConfig {
     production?: {
       /** Resolve finalized once on apply, or select an explicit historical boundary. */
       ethereumAnchor: {blockNumber?: number; blockTag?: 'finalized'; transactionIndex?: number}
+      /**
+       * Existing AWS KMS fee-wallet key; replaces DOGECOIN_FEE_WALLET_KEY. Apply reads and pins
+       * its public key; the withdrawal processor signs fee inputs with [fee_signer_kms].
+       */
+      feeWalletKms?: {
+        action: 'reuse'
+        awsProfile?: string
+        keyId: string
+        region?: string
+      }
       /** New plans default to helper distribution; external retains manual wallet funding. */
       funding?: 'external' | 'helper'
       /** Local signing inputs; mutually exclusive with sequencerKms. */

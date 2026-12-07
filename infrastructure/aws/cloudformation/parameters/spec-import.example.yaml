@@ -21,6 +21,9 @@ sources:
   - kind: signing-key
     stack: REPLACE-key-bridge
     identity: bridge
+  - kind: signing-key  # Only when the fee wallet is held in KMS.
+    stack: REPLACE-key-fee-wallet
+    identity: feeWallet
   # application-roles.yaml
   - kind: workload-access
     stack: REPLACE-application-roles
