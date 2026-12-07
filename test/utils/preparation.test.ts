@@ -663,8 +663,17 @@ describe('resumable preparation plan', () => {
     const calls: string[][] = []
     const exports: any[] = []
     const runner = new CommandPreparationRunner(async (_root, _step, args) => {calls.push(args)}, options => {exports.push(options); return {batchMaterializer: 'batch', chunkMaterializer: 'chunk'}})
+    const bake = plan.steps.find(step => step.id === 'proof-release-bake')!
+    await rejected(() => runner.run(bake, expanded, deployment, plan), 'redeem_script_hex')
+    const script = '14' + 'ab'.repeat(20) + '7563'
+    fs.mkdirSync(path.join(deployment, '.data'), {recursive: true})
+    fs.writeFileSync(path.join(deployment, '.data/bridge.json'), JSON.stringify({redeem_script_hex: script.toUpperCase()}))
+    await rejected(() => runner.run(bake, expanded, deployment, plan), 'redeem_script_hex')
+    fs.writeFileSync(path.join(deployment, '.data/bridge.json'), JSON.stringify({redeem_script_hex: script}))
+    expect(calls).to.have.length(0)
     for (const id of ['proof-release-bake', 'proof-materializer-export', 'proof-worker-image-check']) await runner.run(plan.steps.find(step => step.id === id)!, expanded, deployment, plan)
     expect(calls[0]).to.include.members(['prepare-real', '.data/protocol_context.json', file])
+    expect(calls[0].slice(-2)).to.deep.equal(['--initial-bridge-redeem-script-hex', script])
     expect(exports[0].image).to.equal(release.images['proof-coordinator'])
     expect(calls[1]).to.include(release.images['prover-worker-cuda'])
     expect(calls[1]).to.include('.data/proof-release-preparation/proof-release-preparation-v1.json')

@@ -7,6 +7,8 @@ import {proofFileHash, proofImageRevisionWarning, proofRegularFile, readProofSof
 
 export interface PrepareRealOptions {
   deploymentDir: string
+  /** The network's initial Bridge redeem script; Core rejects a real bake without it. */
+  initialBridgeRedeemScriptHex?: string
   output: string
   protocolContext: string
   release: string
@@ -22,6 +24,8 @@ function docker(args: string[]): string {
 }
 
 export function prepareRealProofRelease(options: PrepareRealOptions): {outputDir: string; preparationReceipt: string; releaseSha256: string} {
+  const scriptHex = options.initialBridgeRedeemScriptHex
+  if (scriptHex !== undefined && !/^(?:[\da-f]{2})+$/.test(scriptHex)) throw new Error('Initial Bridge redeem script must be lowercase hex')
   const root = fs.realpathSync(options.deploymentDir)
   const selected = readProofSoftwareRelease(path.resolve(root, options.release), options.releaseSha256)
   const context = proofRegularFile(path.resolve(root, options.protocolContext), 4 * 1024 * 1024)
@@ -54,7 +58,7 @@ export function prepareRealProofRelease(options: PrepareRealOptions): {outputDir
       'run', '--rm', '--cidfile', cid, '--network', 'none',
       '--mount', `type=bind,src=${path.join(stage, 'input/protocol_context.json')},dst=/in/protocol_context.json,readonly`,
       '--mount', `type=bind,src=${path.join(stage, 'output')},dst=/out`,
-      image, '/in/protocol_context.json', '/out/artifacts',
+      image, '/in/protocol_context.json', '/out/artifacts', ...(scriptHex ? [scriptHex] : []),
     ])
     const walk = (dir: string): void => {
       for (const entry of fs.readdirSync(dir, {withFileTypes: true})) {
