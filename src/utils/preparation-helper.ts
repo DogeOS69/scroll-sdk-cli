@@ -33,6 +33,22 @@ export async function checkHelperRecoveryTimelock(spec: DeploymentSpec, rpc: Rpc
   if (spec.bridge.recovery.timelock > maximum) throw new AwaitingInput({message: `Recovery timelock must be at most ${maximum} (next possible genesis anchor plus ${MAX_RECOVERY_DELAY_BLOCKS} blocks); use a reviewed block height in a new plan`})
 }
 
+/**
+ * A saved plan pins the recovery timelock, and Core admits it only within the
+ * delay window after the genesis anchor (the sequencer funding block). Funding
+ * cannot anchor before the next block, so a timelock below that window can never
+ * be used, and one above it cannot be used until the chain has advanced.
+ * Reject both before the plan is saved.
+ */
+export async function checkPlanRecoveryTimelock(timelock: number, rpc: Rpc): Promise<void> {
+  const height = await rpc('getblockcount', [])
+  if (!Number.isSafeInteger(height) || height < 0) throw new Error('Invalid Dogecoin block height')
+  const anchor = height + 1
+  const {maximum, minimum} = recoveryTimelockBounds(anchor)
+  if (timelock < minimum) throw new Error(`Recovery timelock ${timelock} is below ${minimum}: the earliest genesis anchor ${anchor} plus ${MIN_RECOVERY_DELAY_BLOCKS} blocks. The window only moves up; choose a height from ${minimum} to ${maximum}, with margin for funding delays`)
+  if (timelock > maximum) throw new Error(`Recovery timelock ${timelock} is above ${maximum}: the earliest genesis anchor ${anchor} plus ${MAX_RECOVERY_DELAY_BLOCKS} blocks. Funding could not anchor until height ${timelock - MAX_RECOVERY_DELAY_BLOCKS}, ${timelock - MAX_RECOVERY_DELAY_BLOCKS - anchor} blocks from now; choose a height from ${minimum} to ${maximum}`)
+}
+
 export function prepareManagedHelper(root: string, spec: DeploymentSpec): void {
   const policy = spec.preparation!.bridge.production!
   const sequencer = productionSequencer(root, spec)

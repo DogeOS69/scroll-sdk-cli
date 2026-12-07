@@ -18,6 +18,8 @@ import {feeVaultRecipientHash} from './fee-vault-recipient.js'
 import {usesWorkloadRoles} from './preparation-aws-roles.js'
 import {needsPreparationPolicy} from './preparation-cubesigner-policy.js'
 import {dstackAwsIntent} from './preparation-dstack-aws.js'
+import {type Rpc, dogecoinRpcClient} from './preparation-funding.js'
+import {checkPlanRecoveryTimelock} from './preparation-helper.js'
 import {usesManagedHelper} from './preparation-helper-identity.js'
 import {AwaitingInput, digest, loadPreparationEnv, localPath, privateWrite, writeJson} from './preparation-io.js'
 import {resolvePreparationProofRelease} from './preparation-release.js'
@@ -263,7 +265,7 @@ function fingerprint(root: string): Record<string, string> {
   return files
 }
 
-export async function createPreparationPlan(options: {envFile?: string; output: string; sdkDirectory: string; spec: string; staged?: boolean}): Promise<PreparationPlan> {
+export async function createPreparationPlan(options: {dogecoinRpc?: Rpc; envFile?: string; output: string; sdkDirectory: string; spec: string; staged?: boolean}): Promise<PreparationPlan> {
   const savedPlan = path.join(path.resolve(options.output), WORKFLOW_DIR, 'plan.json')
   if (fs.existsSync(savedPlan)) assertCurrentPlan(JSON.parse(fs.readFileSync(savedPlan, 'utf8')))
   if (options.staged === false) throw new Error('Only staged preparation is supported; use setup plan and its stage commands')
@@ -291,6 +293,11 @@ export async function createPreparationPlan(options: {envFile?: string; output: 
   const validation = validateDeploymentSpec(spec)
   if (!validation.valid) throw new Error(`Invalid spec fields: ${validation.errors.map(e => `${e.path} (${e.code})`).join(', ')}`)
   validatePreparation(spec)
+  // The timelock cannot change after the plan is saved; check it against the chain first.
+  if (spec.preparation?.bridge.mode === 'production') {
+    await checkPlanRecoveryTimelock(spec.bridge.recovery.timelock, options.dogecoinRpc ?? dogecoinRpcClient(spec.dogecoin.externalRpc ?? spec.dogecoin.rpc ?? {}))
+  }
+
   planSpecBootstrap(spec, options.sdkDirectory)
   const root = path.resolve(options.output)
   if (fs.existsSync(root) && fs.lstatSync(root).isSymbolicLink()) throw new Error('Deployment root cannot be a symlink')

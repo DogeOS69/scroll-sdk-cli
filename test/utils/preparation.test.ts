@@ -45,6 +45,15 @@ function fixture(): DeploymentSpec {
   return spec
 }
 
+/** A Dogecoin RPC stub answering getblockcount with a fixed height. */
+function chainAt(height: number, calls: string[] = []) {
+  return async (method: string) => {
+    calls.push(method)
+    if (method !== 'getblockcount') throw new Error(`unexpected ${method}`)
+    return height
+  }
+}
+
 async function rejected(run: () => Promise<unknown> | unknown, message: string): Promise<void> {
   let error: unknown
   try {await run()} catch (error_) {error = error_}
@@ -309,7 +318,7 @@ describe('resumable preparation plan', () => {
     spec.bridge.cubesigner!.publicKey = new bitcore.PrivateKey().toPublicKey().toString()
     spec.bridge.recovery.timelock = 10_000_000
     fs.writeFileSync(path.join(root, 'intent.yaml'), yaml.dump(spec))
-    const plan = await createPreparationPlan({output: deployment, sdkDirectory: sdk, spec: path.join(root, 'intent.yaml'), staged: true})
+    const plan = await createPreparationPlan({dogecoinRpc: chainAt(9_600_000), output: deployment, sdkDirectory: sdk, spec: path.join(root, 'intent.yaml'), staged: true})
     const saved = JSON.parse(fs.readFileSync(path.join(deployment, '.scrollsdk/intent.json'), 'utf8'))
     expect(saved.preparation.bridge.production.funding).to.equal('helper')
     expect(plan.steps.map(step => step.id)).not.to.include.members(['production-wallets', 'production-funding'])
@@ -328,6 +337,34 @@ describe('resumable preparation plan', () => {
     expect(broadcasts).to.equal(1)
   })
 
+  it('rejects a production recovery timelock outside the delay window before saving a plan', async () => {
+    const spec = fixture()
+    spec.preparation!.bridge.mode = 'production'
+    spec.preparation!.bridge.production = {
+      ethereumAnchor: {blockTag: 'finalized'},
+      sequencerKeyEnv: 'DISPOSABLE_SEQUENCER_KEY', sequencerPublicKey: new bitcore.PrivateKey().toPublicKey().toString(),
+    }
+    spec.bridge.cubesigner!.publicKey = new bitcore.PrivateKey().toPublicKey().toString()
+    spec.bridge.recovery.timelock = 10_000_000
+    fs.writeFileSync(path.join(root, 'intent.yaml'), yaml.dump(spec))
+    const plan = (dogecoinRpc: (method: string) => Promise<unknown>) => createPreparationPlan({dogecoinRpc, output: deployment, sdkDirectory: sdk, spec: path.join(root, 'intent.yaml'), staged: true})
+    // Window for anchor h + 1 is [h + 1 + 259200, h + 1 + 525600].
+    await rejected(() => plan(chainAt(9_740_800)), 'is below 10000001')
+    await rejected(() => plan(chainAt(9_474_398)), 'is above 9999999')
+    await rejected(() => plan(chainAt(9_474_398)), 'Funding could not anchor until height 9474400, 1 blocks from now')
+    await rejected(() => plan(async () => {throw new AwaitingInput({message: 'Dogecoin getblockcount failed'})}), 'getblockcount failed')
+    expect(fs.existsSync(deployment)).to.equal(false)
+    await plan(chainAt(9_740_799))
+    expect(fs.existsSync(path.join(deployment, '.scrollsdk/plan.json'))).to.equal(true)
+  })
+
+  it('does not query Dogecoin while planning a test-helper Bridge', async () => {
+    const calls: string[] = []
+    fs.writeFileSync(path.join(root, 'intent.yaml'), yaml.dump(fixture()))
+    await createPreparationPlan({dogecoinRpc: chainAt(1, calls), output: deployment, sdkDirectory: sdk, spec: path.join(root, 'intent.yaml'), staged: true})
+    expect(calls).to.have.length(0)
+  })
+
   it('executes only the selected stage and resumes both production funding handoffs without replaying earlier work', async () => {
     const spec = fixture()
     spec.preparation!.bridge.mode = 'production'
@@ -339,7 +376,7 @@ describe('resumable preparation plan', () => {
     spec.bridge.cubesigner!.publicKey = new bitcore.PrivateKey().toPublicKey().toString()
     spec.bridge.recovery.timelock = 10_000_000
     fs.writeFileSync(path.join(root, 'intent.yaml'), yaml.dump(spec))
-    const plan = await createPreparationPlan({output: deployment, sdkDirectory: sdk, spec: path.join(root, 'intent.yaml'), staged: true})
+    const plan = await createPreparationPlan({dogecoinRpc: chainAt(9_600_000), output: deployment, sdkDirectory: sdk, spec: path.join(root, 'intent.yaml'), staged: true})
     const calls: string[] = []
     let walletsFunded = false
     let bridgeFunded = false

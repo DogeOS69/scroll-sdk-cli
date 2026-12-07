@@ -29,13 +29,18 @@ export function publicKeyAddress(publicKey: string, network: string): string {
 
 export function dogecoinRpc(root: string): Rpc {
   const config = toml.parse(fs.readFileSync(path.join(root, '.data/setup_defaults.toml'), 'utf8')) as any
+  return dogecoinRpcClient({password: config.dogecoin_rpc_pass, url: config.dogecoin_rpc_url, username: config.dogecoin_rpc_user})
+}
+
+/** JSON-RPC client for one Dogecoin node; each value may be an environment reference. */
+export function dogecoinRpcClient(endpoint: {password?: string; url?: string; username?: string}): Rpc {
   return async (method, params) => {
     try {
       const headers: Record<string, string> = {'content-type': 'application/json'}
-      const user = resolveEnvValue(config.dogecoin_rpc_user) ?? ''
-      const password = resolveEnvValue(config.dogecoin_rpc_pass) ?? ''
+      const user = resolveEnvValue(endpoint.username) ?? ''
+      const password = resolveEnvValue(endpoint.password) ?? ''
       if (user || password) headers.authorization = `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`
-      const response = await fetch(resolveEnvValue(config.dogecoin_rpc_url)!, {body: JSON.stringify({id: 'scrollsdk-preparation', jsonrpc: '1.0', method, params}), headers, method: 'POST', signal: AbortSignal.timeout(15_000)})
+      const response = await fetch(resolveEnvValue(endpoint.url)!, {body: JSON.stringify({id: 'scrollsdk-preparation', jsonrpc: '1.0', method, params}), headers, method: 'POST', signal: AbortSignal.timeout(15_000)})
       const data = await response.json() as any
       if (!response.ok || data.error || data.result === undefined) throw new Error('RPC failed')
       return data.result
