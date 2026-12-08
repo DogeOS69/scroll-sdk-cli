@@ -2,6 +2,7 @@ import {awsWorkloadIdentity} from './aws-workload-identity.js'
 import {validateBootnodePublicP2p} from './bootnode-public-p2p.js'
 import {validateBridgeHistory} from './bridge-history.js'
 import {isCubesignerPolicyIdentifier} from './cubesigner-policy-name.js'
+import {MIN_RUNTIME_SESSION_LIFETIME_SECONDS, isRuntimeSessionLifetime} from './cubesigner-session-format.js'
 import {validateExistingAlb} from './existing-alb.js'
 import {existingNlbEntries} from './existing-nlb.js'
 import {defaultEthereumExplorer, frontendExplorerUrlProblem} from './frontend-explorer-urls.js'
@@ -850,6 +851,15 @@ export function validateDeploymentSpec(rawSpec: DeploymentSpec): ValidationResul
       code: 'E601_INVALID_VALUE',
       message: 'CubeSigner supports exactly one TEE role and one deployment instance',
       path: 'bridge.cubesigner.roles',
+    })
+  }
+
+  const sessionLifetime = spec.bridge?.cubesigner?.runtimeSessionLifetimeSeconds
+  if (sessionLifetime !== undefined && !isRuntimeSessionLifetime(sessionLifetime)) {
+    errors.push({
+      code: 'E601_INVALID_VALUE',
+      message: `bridge.cubesigner.runtimeSessionLifetimeSeconds must be an integer of at least ${MIN_RUNTIME_SESSION_LIFETIME_SECONDS} seconds`,
+      path: 'bridge.cubesigner.runtimeSessionLifetimeSeconds',
     })
   }
 
@@ -1779,7 +1789,10 @@ export function generateDogeConfigToml(rawSpec: DeploymentSpec): string {
         })),
         name: role.name,
         role_id: role.roleId
-      }))
+      })),
+      ...(spec.bridge.cubesigner.runtimeSessionLifetimeSeconds === undefined
+        ? {}
+        : {runtimeSessionLifetimeSeconds: spec.bridge.cubesigner.runtimeSessionLifetimeSeconds}),
     }
   }
 

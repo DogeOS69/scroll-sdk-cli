@@ -108,6 +108,8 @@ export interface DogeConfig {
     policyReceipts?: CubesignerPolicyReceiptInputs
     productionPolicy?: CubesignerProductionPolicy
     roles: CubesignerRole[]
+    /** From bridge.cubesigner.runtimeSessionLifetimeSeconds; absent means the 30-day default. */
+    runtimeSessionLifetimeSeconds?: number
   }
   da?: {
     celestiaIndexerStartBlock: string,

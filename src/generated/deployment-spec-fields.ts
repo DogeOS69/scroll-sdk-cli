@@ -17,7 +17,7 @@ export const deploymentSpecFields: Record<string, {keys?: readonly string[]; kin
   "$.bridge.attestation": {"keys":["signers","threshold"],"kind":"object"},
   "$.bridge.attestation.signers": {"kind":"array"},
   "$.bridge.attestation.signers[]": {"keys":["attestationPubkey","name","transportPubkey"],"kind":"object"},
-  "$.bridge.cubesigner": {"keys":["expectedPolicy","identity","mode","policyReceipts","productionPolicy","publicKey","roles"],"kind":"object"},
+  "$.bridge.cubesigner": {"keys":["expectedPolicy","identity","mode","policyReceipts","productionPolicy","publicKey","roles","runtimeSessionLifetimeSeconds"],"kind":"object"},
   "$.bridge.cubesigner.expectedPolicy": {"keys":["aggregateVerifyingKey","bridgeProgram","buildReceipt","environment","key","liveEvidence","materials","organization","protocolContext","publicBridge","publishedVersion","release"],"kind":"object"},
   "$.bridge.cubesigner.expectedPolicy.aggregateVerifyingKey": {"keys":["path","sha256"],"kind":"object"},
   "$.bridge.cubesigner.expectedPolicy.bridgeProgram": {"keys":["path","sha256"],"kind":"object"},

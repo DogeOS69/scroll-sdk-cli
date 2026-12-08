@@ -58,6 +58,23 @@ export function verifyRoleAttestation(jwt: string, jwks: any, now = Date.now() /
   return claims
 }
 
+/**
+ * Signer-side checks of a verified Full role attestation that need no governance config:
+ * the role, its only key, that key's signed record and its exact policy list.
+ */
+export function verifyAttestedKeyBinding(options: {claims: any; expectedPolicy: unknown[]; key: any; role: any}): void {
+  const {claims, expectedPolicy, key, role} = options
+  same(claims.role_info?.role_id, role.role_id, 'Attested role')
+  same(claims.role_info?.enabled, true, 'Attested role enabled')
+  requirePolicy(Array.isArray(claims.role_keys) && claims.role_keys.length === 1, 'Attestation must contain exactly the selected key')
+  const entry = claims.role_keys[0]
+  same(entry.role_id, role.role_id, 'Attested key role')
+  same(entry.key_id, key.key_id, 'Attested key id')
+  const nested = entry.key_info
+  for (const field of ['key_id', 'key_type', 'owner', 'enabled', 'material_id', 'public_key', 'acl', 'metadata']) same(nested?.[field], key[field], `Attested key ${field}`)
+  same(nested?.policy, expectedPolicy, 'Attested key policy')
+}
+
 function editPolicy(actual: any, config: any, policy = false): void {
   const mfa = actual?.mfa
   requirePolicy(mfa, 'Object is not Council-sealed')
@@ -108,18 +125,10 @@ export function verifyGovernanceEvidence(options: {claims: any; environment: str
   same(acl(key.acl), acl((config.key_proposers ?? []).length > 0 ? [{actions: ['manage:key:update:policy'], subjects: config.key_proposers}] : []), 'Key ACL')
   if (config.key.metadata !== undefined) same(key.metadata, config.key.metadata, 'Key metadata')
   if (config.policy.metadata !== undefined) same(policy.metadata, config.policy.metadata, 'Policy metadata')
-  same(claims.role_info?.role_id, role.role_id, 'Attested role')
-  same(claims.role_info?.enabled, true, 'Attested role enabled')
+  verifyAttestedKeyBinding({claims, expectedPolicy, key, role})
   editPolicy(claims.role_info?.edit_policy, config)
   set(claims.role_users, config.operators, 'Attested role users')
-  requirePolicy(Array.isArray(claims.role_keys) && claims.role_keys.length === 1, 'Attestation must contain exactly the selected key')
-  const entry = claims.role_keys[0]
-  same(entry.role_id, role.role_id, 'Attested key role')
-  same(entry.key_id, key.key_id, 'Attested key id')
-  const nested = entry.key_info
-  for (const field of ['key_id', 'key_type', 'owner', 'enabled', 'material_id', 'public_key', 'acl', 'metadata']) same(nested?.[field], key[field], `Attested key ${field}`)
-  same(nested?.policy, expectedPolicy, 'Attested key policy')
-  editPolicy(nested?.edit_policy, config)
+  editPolicy(claims.role_keys[0].key_info?.edit_policy, config)
   same(handoff.request, {body: {policy: expectedPolicy}, method: 'PATCH', path: `/v0/org/${organization}/keys/${key.key_id}`}, 'Exact attachment request')
   const events = pinnedEvidence(root, handoff.operations)
   requirePolicy(Array.isArray(events), 'Core operation evidence must be an array')

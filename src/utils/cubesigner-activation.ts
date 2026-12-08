@@ -10,10 +10,10 @@ import type {DogeConfig} from '../types/doge-config.js'
 import type {ActivationClient} from './cubesigner-activation-client.js'
 
 import {validateLiveAcceptance} from './cubesigner-acceptance.js'
-import {GOVERNANCE_INPUT, requirePolicy, verifyGovernanceEvidence, verifyRoleAttestation} from './cubesigner-governance.js'
+import {GOVERNANCE_INPUT, requirePolicy, verifyAttestedKeyBinding, verifyGovernanceEvidence, verifyRoleAttestation} from './cubesigner-governance.js'
 import {matchesCubesignerOrganization} from './cubesigner-organization.js'
 import {cubesignerPolicyEnvironment, resolveCubesignerPolicy} from './cubesigner-policy-receipts.js'
-import {cubesignerSessionExpiration} from './cubesigner-session-format.js'
+import {DEFAULT_RUNTIME_SESSION_LIFETIME_SECONDS, MIN_RUNTIME_SESSION_LIFETIME_SECONDS, cubesignerSessionExpiration, isRuntimeSessionLifetime} from './cubesigner-session-format.js'
 import {jsonContentEqual} from './json-content.js'
 import {isDogecoinMainnet} from './mainnet-proof-posture.js'
 import {localPath, writeJson} from './preparation-io.js'
@@ -23,7 +23,30 @@ import {normalizeCompressedSecp256k1PublicKey} from './secp256k1-public-key.js'
 
 export const ACTIVATION_REPORT = '.scrollsdk/cubesigner-activation.json'
 const SESSION_SCOPE = 'sign:btc:psbt:doge'
-export function validateRuntimeSession(root: string, client: ActivationClient, key: {keyId: string; roleId: string}, handoff: any, sessions: any[], now = Date.now() / 1000): void {
+
+/**
+ * Maximum runtime session lifetime from the reviewed deployment spec
+ * (`bridge.cubesigner.runtimeSessionLifetimeSeconds`, default 30 days). A legacy
+ * governance handoff is never required and never overrides it: a different
+ * recorded lifetime fails closed instead of being silently replaced.
+ */
+export function runtimeSessionLifetime(selection: {runtimeSessionLifetimeSeconds?: unknown} | undefined, handoff?: any): number {
+  const lifetime = selection?.runtimeSessionLifetimeSeconds ?? DEFAULT_RUNTIME_SESSION_LIFETIME_SECONDS
+  requirePolicy(isRuntimeSessionLifetime(lifetime), `bridge.cubesigner.runtimeSessionLifetimeSeconds must be an integer of at least ${MIN_RUNTIME_SESSION_LIFETIME_SECONDS} seconds`)
+  const recorded = handoff?.runtimeSession?.session
+  requirePolicy(recorded === undefined || recorded === lifetime, `The governance handoff records a ${recorded} second session lifetime, but the deployment selects ${lifetime} seconds; set bridge.cubesigner.runtimeSessionLifetimeSeconds to the reviewed value and regenerate configuration, or archive a handoff that records the same lifetime or none`)
+  return lifetime
+}
+
+/** Read an optional governance handoff. An explicitly named file must exist; the default location may be absent. */
+export function readOptionalGovernanceHandoff(root: string, file?: string): {file: string; handoff: any; sha256: string} | undefined {
+  const target = path.resolve(root, file ?? GOVERNANCE_INPUT)
+  if (file === undefined && !fs.lstatSync(target, {throwIfNoEntry: false})) return undefined
+  const regular = proofRegularFile(target)
+  return {file: target, handoff: JSON.parse(fs.readFileSync(regular, 'utf8')), sha256: proofFileHash(regular)}
+}
+
+export function validateRuntimeSession(root: string, client: ActivationClient, key: {keyId: string; roleId: string}, sessionLifetime: number, sessions: any[], now = Date.now() / 1000): void {
   const file = proofRegularFile(path.join(root, 'secrets/cubesigner-signer-session.json'), 1024 * 1024)
   const session = JSON.parse(fs.readFileSync(file, 'utf8'))
   requirePolicy(matchesCubesignerOrganization(session.org_id, client) && session.role_id === key.roleId
@@ -33,11 +56,10 @@ export function validateRuntimeSession(root: string, client: ActivationClient, k
   const remote = sessions.filter(entry => entry.session_id === session.session_info?.session_id)
   requirePolicy(remote.length === 1 && remote[0].exp > now, 'Runtime session is absent, revoked or expired')
   requirePolicy(isDeepStrictEqual(remote[0].scopes, [SESSION_SCOPE]), 'Runtime session must have only the Dogecoin PSBT signing scope')
-  const limits = handoff.runtimeSession
-  requirePolicy(limits && Number.isSafeInteger(limits.session) && limits.session > 0, 'Reviewed bounded session lifetime missing')
+  requirePolicy(isRuntimeSessionLifetime(sessionLifetime), 'Reviewed bounded session lifetime missing')
   const {lifetimes} = remote[0]
   requirePolicy(lifetimes && lifetimes.auth_lifetime <= 300 && lifetimes.auth_lifetime > 0 && lifetimes.refresh_lifetime > 0 && lifetimes.refresh_lifetime <= 86_400
-    && remote[0].exp - remote[0].created_at <= limits.session, 'Runtime session lifetimes exceed the reviewed runbook')
+    && remote[0].exp - remote[0].created_at <= sessionLifetime, 'Runtime session lifetimes exceed the reviewed runbook')
   const env = fs.readFileSync(proofRegularFile(path.join(root, 'secrets/cubesigner-signer.env')), 'utf8').trim()
   requirePolicy(env === `DOGEOS_CUBESIGNER_SIGNER_CS_KEY_ID="${key.keyId}"`, 'Runtime key Secret mismatch')
 }
@@ -141,8 +163,10 @@ export async function verifyCubesignerActivation(options: {
     requirePolicy(config.cubesigner.roles?.[0].keys[0].public_key_compressed === policyRelease.bindings.teePublicKey, 'Selected TEE key differs from public Bridge script')
   }
 
-  const handoff = JSON.parse(fs.readFileSync(proofRegularFile(path.resolve(root, options.governance ?? GOVERNANCE_INPUT)), 'utf8'))
-  const handoffHash = proofFileHash(path.resolve(root, options.governance ?? GOVERNANCE_INPUT))
+  // Core assigns attachment approval and Council verification to the governance side.
+  // The handoff is optional evidence; when provided it must verify.
+  const provided = readOptionalGovernanceHandoff(root, options.governance)
+  const sessionLifetime = runtimeSessionLifetime(config.cubesigner, provided?.handoff)
   const client = await options.connect()
   requirePolicy(client.environment === refs.environment && client.organization === refs.organization, 'Management session environment/organization mismatch')
   const key = keys[0]
@@ -160,10 +184,15 @@ export async function verifyCubesignerActivation(options: {
   requirePolicy(role.role_id === key.roleId && role.enabled === true, 'Selected role is disabled or mismatched')
   const authorities = await client.authorities()
   requirePolicy(authorities.includes(new URL(resolved.policy.proofResolverAuthority).host), 'Resolver egress hostname is not allowed')
+  // Role members can fetch this Full role attestation; it binds the role, its only key and that key's exact policy.
   const attestation = await client.attestation(key.roleId)
   const jwks = await client.jwks()
   const claims = verifyRoleAttestation(attestation.jwt, jwks)
-  const governance = verifyGovernanceEvidence({claims, environment: client.environment, expectedPolicy, handoff, key: observed, organization: client.organization, policy: await client.policy(name, 'latest'), role, root})
+  verifyAttestedKeyBinding({claims, expectedPolicy, key: observed, role})
+  const governance = provided
+    ? verifyGovernanceEvidence({claims, environment: client.environment, expectedPolicy, handoff: provided.handoff, key: observed, organization: client.organization, policy: await client.policy(name, 'latest'), role, root})
+    : {approvals: 'not-provided', attachment: 'readback-verified', checks: ['exact key policy readback', 'immutable policy version and Wasm hash', 'fresh signed Full role and nested key'], governance: 'not-provided',
+      uncovered: ['Council edit policies, approvals and execution evidence (governance side)', 'organization export/history controls', 'live signing and denial']}
   // Releases requiring real acceptance cannot be activated using unit-test or empty-request evidence.
   const release = JSON.parse(fs.readFileSync(path.resolve(root, refs.release.path), 'utf8'))
   let acceptance = 'not-verified'
@@ -176,7 +205,7 @@ export async function verifyCubesignerActivation(options: {
   }
 
   if (!options.policyOnly) {
-    validateRuntimeSession(root, client, key, handoff, await client.sessions(key.roleId))
+    validateRuntimeSession(root, client, key, sessionLifetime, await client.sessions(key.roleId))
     const readSecret = options.readSecret ?? ((name: string) => readClusterSecret(name, options.kubeContext, options.namespace ?? 'default'))
     const readConfigMap = options.readConfigMap ?? ((name: string) => JSON.parse(execFileSync('kubectl', [...(options.kubeContext ? ['--context', options.kubeContext] : []), '-n', options.namespace ?? 'default', 'get', 'configmap', name, '-o', 'json'], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000})))
     const contextBytes = fs.readFileSync(proofRegularFile(path.resolve(root, refs.protocolContext.path)), 'utf8')
@@ -189,7 +218,7 @@ export async function verifyCubesignerActivation(options: {
   }
 
   requirePolicy(proofFileHash(configFile) === configHash && proofFileHash(valuesFile) === valuesHash
-    && proofFileHash(path.resolve(root, options.governance ?? GOVERNANCE_INPUT)) === handoffHash, 'Activation inputs changed during verification')
+    && (provided ? proofFileHash(provided.file) === provided.sha256 : !readOptionalGovernanceHandoff(root, options.governance)), 'Activation inputs changed during verification')
   resolveCubesignerPolicy({deploymentDir: root, keys, network: config.network, scope: 'preparation', selection: config.cubesigner})
   const result = {acceptance, activation: options.policyOnly ? 'pending-runtime-session' : 'verified', checkedAt: new Date().toISOString(),
     configSha256: configHash, configuration: 'prepared', credentials: options.policyOnly ? 'not-checked' : 'metadata-and-delivery-verified', governance,

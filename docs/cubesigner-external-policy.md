@@ -68,6 +68,17 @@ Prefer Core's governance tool with the Council-reviewed `gov.json`. It supports
 Preserve its state and evidence log. Council approval does not execute an
 attachment: replay the identical request with its approval ID after approval.
 
+Publication, the attachment proposal, Council approval, execution and the
+post-attach `verify` belong to the governance side, as described in dogeos-core's
+`docs/runbooks/cubesigner-tee-key-operations.md` (sections "1. Approved change",
+"5. Change the verifier version on a live key" and "12. Council verification
+(any time)"). The signer operator does not need the governance config, state,
+log or approval snapshots: `setup cubesigner-policy prepare-session` and
+`verify-activation` work without the CLI's governance handoff, which is optional
+evidence archived with `setup cubesigner-policy handoff`. The runtime session
+lifetime comes from `bridge.cubesigner.runtimeSessionLifetimeSeconds` in the
+deployment spec.
+
 For an already provisioned rehearsal using `cs` directly, the corresponding
 operations are below. Set IDs and paths from the reviewed handoff. Check the
 installed CLI version/help and perform each operation only after checking the

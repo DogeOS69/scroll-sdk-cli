@@ -4,11 +4,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {isDeepStrictEqual} from 'node:util'
 
+import {runtimeSessionLifetime} from './cubesigner-activation.js'
 import {GOVERNANCE_CORE_REVISION, GOVERNANCE_INPUT, normalizeProviderRequest, requirePolicy} from './cubesigner-governance.js'
 import {digest, localPath, writeJson} from './preparation-io.js'
 import {proofFileHash, proofRegularFile} from './proof-software-release.js'
 
-export function createGovernanceHandoff(options: {approval: string[]; config: string; directory: string; initialSealLastReviewed?: boolean; kind: string; operations: string; provisioning?: string; sessionLifetime: number; state: string}) {
+export function createGovernanceHandoff(options: {approval: string[]; config: string; directory: string; initialSealLastReviewed?: boolean; kind: string; operations: string; provisioning?: string; sessionLifetime?: number; state: string}) {
   const root = fs.realpathSync(options.directory)
   const read = (name: string) => fs.readFileSync(proofRegularFile(path.resolve(root, name), 16 * 1024 * 1024), 'utf8')
   const config = JSON.parse(read(options.config))
@@ -23,14 +24,16 @@ export function createGovernanceHandoff(options: {approval: string[]; config: st
   requirePolicy(/^NamedPolicy#[\da-f-]{36}$/.test(state.policy_id), 'Concrete policy ID required')
   const request = {body: {policy: [{RequireRoleSession: [state.role_id]}, `${state.policy_id}/${version}`]}, method: 'PATCH', path: `/v0/org/${config.org_id}/keys/${state.key_id}`}
   const operations = read(options.operations).trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
-  requirePolicy(Number.isSafeInteger(options.sessionLifetime) && options.sessionLifetime >= 300, 'Bounded session lifetime required')
+  // The deployment spec owns the session lifetime; an archived value may only restate it.
+  const runtimeSession = options.sessionLifetime === undefined ? undefined
+    : {auth: 300, refresh: 86_400, scope: 'sign:btc:psbt:doge', session: runtimeSessionLifetime(deployment.cubesigner, {runtimeSession: {session: options.sessionLifetime}})}
   requirePolicy(options.kind !== 'initial-provisioning' || options.provisioning || options.initialSealLastReviewed, 'Initial provisioning needs reviewed seal-last evidence')
   const input = localPath(root, GOVERNANCE_INPUT)
   const configText = read(options.config)
   if (fs.existsSync(input)) {
     const previous = JSON.parse(fs.readFileSync(proofRegularFile(input), 'utf8'))
     requirePolicy(isDeepStrictEqual(previous.request, request) && previous.config.sha256 === `sha256:${digest(configText)}`
-      && previous.kind === options.kind && previous.runtimeSession.session === options.sessionLifetime, 'Exact request or Council/session policy changed; review a new handoff explicitly')
+      && previous.kind === options.kind && previous.runtimeSession?.session === runtimeSession?.session, 'Exact request or Council/session policy changed; review a new handoff explicitly')
   }
 
   const contents: Record<string, string> = {'config.json': configText, 'operations.json': JSON.stringify(operations), 'state.json': read(options.state)}
@@ -52,7 +55,7 @@ export function createGovernanceHandoff(options: {approval: string[]; config: st
   writeJson(input, {approvals: options.approval.map((_, index) => ref(`approval-${index}.json`)), config: ref('config.json'), coreRevision: GOVERNANCE_CORE_REVISION, environment: selection.environment, kind: options.kind, operations: ref('operations.json'),
     outcomes, policyArtifactDigest: release.wasm.sha256, policyIdentifier: release.policyIdentifier, request, schema: 'scrollsdk/cubesigner-governance-handoff/v1',
     state: ref('state.json'), ...(contents['provisioning.json'] ? {provisioning: ref('provisioning.json')} : {}),
-    runtimeSession: {auth: 300, refresh: 86_400, scope: 'sign:btc:psbt:doge', session: options.sessionLifetime}})
+    runtimeSession})
   return {actor: 'Council and authorized proposer', evidence: GOVERNANCE_INPUT, instruction: 'Approval does not execute. Use the pinned Core attach command with the identical config/state/version and every MFA ID, then refresh this handoff and verify activation. Do not republish or change genesis.', nextCommand: 'scrollsdk setup cubesigner-policy verify-activation --dir . --policy-only',
     outcomes,
     runbook: `https://github.com/DogeOS69/dogeos-core/blob/${GOVERNANCE_CORE_REVISION}/docs/runbooks/cubesigner-tee-key-operations.md`,

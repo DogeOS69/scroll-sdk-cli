@@ -270,7 +270,9 @@ complete workflow. Expected policy preparation does not require attachment appro
 The session step uses role authorization independently of the new attachment;
 valid scoped sessions are reused and invalid sessions require explicit recovery.
 Production mode delegates to `cubesigner-policy prepare-session`, preserving its
-reviewed lifetime limits, remote validation and interrupted-creation journal.
+lifetime limits, remote validation and interrupted-creation journal. The maximum
+session lifetime is `bridge.cubesigner.runtimeSessionLifetimeSeconds` (below);
+no governance handoff is required.
 Non-mainnet transport mode reuses existing local role/key/expiry-matching files
 or calls `cubesigner refresh-session` when both files are absent; activation verifies
 remote session state before installation. Completed session steps are skipped
@@ -289,8 +291,8 @@ the deployment's saved destination. Stop that signer before privately archiving
 `/app/.sessions/main_cs_session.json`, wait for the replacement Secret to
 synchronize, rerun activation, and restart the signer. Verify startup and readiness
 before completing recovery. Preserve private backups and other instances' sessions.
-For production recovery, follow the reviewed scopes and lifetime limits from the
-governance handoff.
+For production recovery, follow the scope and lifetimes of the Core runbook's
+section "6. Sessions" and the lifetime in `bridge.cubesigner.runtimeSessionLifetimeSeconds`.
 Use `signer-session --defer-cubesigner` and `upload-secrets --defer-cubesigner` to proceed
 with unrelated services. Deferred steps are recorded as deferred, never completed.
 Rerun signer-session and upload without the flag to finish only those steps.
@@ -380,6 +382,8 @@ bridge:
     threshold: 1
   cubesigner:
     identity: {roleId: REPLACE_WITH_EXISTING_CUBESIGNER_ROLE_ID}
+    # Optional. Reviewed maximum signer session lifetime in seconds (default 2592000).
+    # runtimeSessionLifetimeSeconds: 2592000
   recovery:
     publicKeys:
       - REPLACE_WITH_FIRST_RECOVERY_PUBLIC_KEY
@@ -414,7 +418,14 @@ intended release for your environment; this example does not change an existing
 plan's frozen image or funded outpoints. Select
 `bridge.cubesigner.identity: {roleId: ...}` (plus `keyId` for multi-key roles);
 plan uses the authenticated `cs` CLI to query membership and normalize/freeze the
-TEE public key. An explicit `bridge.cubesigner.publicKey` remains supported. The recovery
+TEE public key. An explicit `bridge.cubesigner.publicKey` remains supported.
+`bridge.cubesigner.runtimeSessionLifetimeSeconds` is the reviewed maximum lifetime,
+in seconds, of the signer's role session created by `setup signer-session`
+(`cubesigner-policy prepare-session`), following the Core runbook's section
+"6. Sessions". It is optional, must be an integer of at least 300, and defaults to
+2592000 (30 days). It is copied to `[cubesigner]` in `.data/doge-config.toml` when
+set, and `verify-activation` rejects a runtime session whose total lifetime exceeds
+it. The auth (300 seconds) and refresh (86400 seconds) lifetimes are fixed. The recovery
 threshold and future block-height `bridge.recovery.timelock` must also be explicit. Attestation public keys and their order come from
 `bridge.attestation.signers` and the selected initial keyset. Recovery and TEE keys are never
 derived from `bridge.seedString` in production mode. Omit that test-helper field
@@ -1621,10 +1632,12 @@ current remote key/role/policy/session state and compares delivered Kubernetes
 Secrets and protocol context. Unknown attached policies fail closed even in
 transport mode. The result does not claim real-proof acceptance, inspection of
 an existing Pod's refresh cache, or completion of installation. Production
-expected material bindings, executed attachment, fresh Council/role evidence and
-reviewed session lifetimes remain mandatory; release-required acceptance evidence
-is also checked. `--policy-only` leaves activation pending and cannot authorize
-installation. No governance action is performed by this check.
+expected material bindings, the executed attachment read back from the provider,
+a fresh signed role attestation and the configured session lifetime remain
+mandatory; release-required acceptance evidence is also checked. A governance
+handoff is optional evidence: without one, governance is reported `not-provided`;
+when present, it must verify. `--policy-only` leaves activation pending and cannot
+authorize installation. No governance action is performed by this check.
 
 `setup deployment-preflight` keeps network/container probes explicit:
 

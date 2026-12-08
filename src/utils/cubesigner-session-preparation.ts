@@ -5,13 +5,17 @@ import path from 'node:path'
 
 import type {ActivationClient} from './cubesigner-activation-client.js'
 
-import {validateRuntimeSession} from './cubesigner-activation.js'
-import {GOVERNANCE_INPUT, pinnedEvidence, requirePolicy} from './cubesigner-governance.js'
+import {readOptionalGovernanceHandoff, runtimeSessionLifetime, validateRuntimeSession} from './cubesigner-activation.js'
+import {pinnedEvidence, requirePolicy} from './cubesigner-governance.js'
 import {resolveCubesignerPolicy} from './cubesigner-policy-receipts.js'
 import {digest, localPath, privateWrite, writeJson} from './preparation-io.js'
 import {proofRegularFile} from './proof-software-release.js'
 
-/** Role authorization can precede attachment approval. Never attach, vote, or rotate on retry. */
+/**
+ * Role authorization can precede attachment approval. Never attach, vote, or rotate on retry.
+ * Follows Core's runbook "6. Sessions": no governance handoff is required; the maximum
+ * lifetime comes from bridge.cubesigner.runtimeSessionLifetimeSeconds.
+ */
 export async function prepareRuntimeSession(options: {client: ActivationClient; create: (role: string, purpose: string, lifetimes: {auth: number; grace: number; refresh: number; session: number}) => Promise<unknown>; directory: string}) {
   const root = fs.realpathSync(options.directory)
   const {client} = options
@@ -22,11 +26,15 @@ export async function prepareRuntimeSession(options: {client: ActivationClient; 
   const selection = config.cubesigner.expectedPolicy ?? config.cubesigner.policyReceipts
   requirePolicy(client.environment === selection.environment && client.organization === selection.organization, 'Session environment/organization mismatch')
   const key = keys[0]
-  const handoff = JSON.parse(fs.readFileSync(proofRegularFile(localPath(root, GOVERNANCE_INPUT)), 'utf8'))
-  const reviewed = pinnedEvidence(root, handoff.config)
-  const state = pinnedEvidence(root, handoff.state)
-  requirePolicy(reviewed.org_id === client.organization && handoff.environment === client.environment && state.role_id === key.roleId && state.key_id === key.keyId, 'Reviewed runtime identity mismatch')
-  requirePolicy(Number.isSafeInteger(handoff.runtimeSession?.session) && handoff.runtimeSession.session >= 300, 'Review a bounded session lifetime before creation')
+  // A legacy governance handoff is optional; when present it must still bind this identity.
+  const handoff = readOptionalGovernanceHandoff(root)?.handoff
+  if (handoff) {
+    const reviewed = pinnedEvidence(root, handoff.config)
+    const state = pinnedEvidence(root, handoff.state)
+    requirePolicy(reviewed.org_id === client.organization && handoff.environment === client.environment && state.role_id === key.roleId && state.key_id === key.keyId, 'Reviewed runtime identity mismatch')
+  }
+
+  const sessionLifetime = runtimeSessionLifetime(config.cubesigner, handoff)
   const remoteKey: any = await client.key(key.roleId, key.keyId)
   const role: any = await client.role(key.roleId)
   requirePolicy(role.role_id === key.roleId && role.enabled === true && remoteKey.key_id === key.keyId && remoteKey.material_id === key.materialId && remoteKey.enabled === true, 'Selected role/key authorization is unavailable')
@@ -34,7 +42,7 @@ export async function prepareRuntimeSession(options: {client: ActivationClient; 
   const journal = localPath(root, '.scrollsdk/cubesigner-session-creation.json')
   const sessions = await client.sessions(key.roleId)
   if (fs.existsSync(file)) {
-    validateRuntimeSession(root, client, key, handoff, sessions)
+    validateRuntimeSession(root, client, key, sessionLifetime, sessions)
     return {nextCommand: 'scrollsdk setup upload-secrets --dir .', status: 'existing-session-reused'}
   }
 
@@ -42,10 +50,10 @@ export async function prepareRuntimeSession(options: {client: ActivationClient; 
   const purpose = `scrollsdk-signer-${digest(`${root}:${key.roleId}`).slice(0, 20)}`
   requirePolicy(!sessions.some(session => session.purpose === purpose), 'Existing instance session: recover its private seed or explicitly revoke it; no duplicate was created')
   writeJson(journal, {checkedAt: new Date().toISOString(), purpose, roleId: key.roleId, status: 'creating'})
-  const session = await options.create(key.roleId, purpose, {auth: 300, grace: 30, refresh: 86_400, session: handoff.runtimeSession.session})
+  const session = await options.create(key.roleId, purpose, {auth: 300, grace: 30, refresh: 86_400, session: sessionLifetime})
   privateWrite(file, JSON.stringify(session))
   privateWrite(localPath(root, 'secrets/cubesigner-signer.env'), `DOGEOS_CUBESIGNER_SIGNER_CS_KEY_ID="${key.keyId}"\n`)
-  validateRuntimeSession(root, client, key, handoff, await client.sessions(key.roleId))
+  validateRuntimeSession(root, client, key, sessionLifetime, await client.sessions(key.roleId))
   writeJson(journal, {checkedAt: new Date().toISOString(), purpose, roleId: key.roleId, status: 'prepared'})
   return {instruction: 'Upload is separate. Activation remains pending; existing active caches require explicit operator-controlled rotation. No pod was restarted.', nextCommand: 'scrollsdk setup upload-secrets --dir .', status: 'session-prepared'}
 }
