@@ -967,9 +967,10 @@ it does not post to Governance. Interrupted publication can be retried without
 changing resource permissions.
 
 Omission or `mode: manual` preserves existing plans and their manual publication
-inbox. For an already planned deployment, run `scrollsdk setup publish-deployment-kit`
-from the generated directory to inspect the local kit/destination, then add
-`--apply` to publish it explicitly. A subsequent stage resume consumes the saved
+inbox. For an already planned deployment, run
+`scrollsdk setup publish-deployment-kit --dir <generated directory>` (or run it
+from that directory) to inspect the local kit/destination, then add `--apply` to
+publish it explicitly. A subsequent stage resume consumes the saved
 receipt. Both modes use the same canonical kit and readiness checks.
 
 The SDK starter uses `preparation.proofRelease: {version: v0.3.0-beta.6}` plus
