@@ -921,7 +921,7 @@ describe('resumable preparation plan', () => {
     expect(preparationSteps(spec, true).map(step => step.id)).not.to.include('cubesigner-session')
   })
 
-  it('creates a missing transport session through the relocated CLI and reuses it on retry', async () => {
+  it('delegates a missing transport session to refresh-session and reuses valid files on retry', async () => {
     const spec = fixture()
     spec.bridge.cubesigner = {}
     fs.mkdirSync(path.join(deployment, '.data'), {recursive: true})
@@ -935,31 +935,36 @@ const fs = require('node:fs')
 const args = process.argv.slice(2)
 fs.appendFileSync('cs-calls.jsonl', JSON.stringify(args) + '\\n')
 if (args.join(' ') === 'session list') process.stdout.write('fixture management login')
-else if (args[0] === 'session' && args[1] === 'create') process.stdout.write(JSON.stringify({
-  role_id: 'Role#fixture', expiration: Date.now() / 1000 + 3600,
-  session_info: {refresh_token_exp: Date.now() / 1000 + 300},
-  token: 'NONFUNCTIONAL_SESSION_FIXTURE'
-}))
 else process.exit(1)
 `, {mode: 0o700})
     const previousPath = process.env.PATH
+    const previousToken = process.env.CUBESIGNER_MANAGEMENT_TOKEN_FILE
     try {
       process.env.PATH = `${bin}:${previousPath}`
+      // Never reach a real management session: refresh-session creates sessions through the SDK.
+      process.env.CUBESIGNER_MANAGEMENT_TOKEN_FILE = path.join(root, 'missing-management-session.json')
       const session = preparationSteps(spec, true).find(step => step.id === 'cubesigner-session')!
       const runner = new CommandPreparationRunner()
+      let error: unknown
+      try {await runner.run(session, spec, deployment, {} as PreparationPlan)} catch (error_) {error = error_}
+      expect(String(error)).include('Step cubesigner-session failed')
+      expect(fs.readFileSync(path.join(deployment, '.scrollsdk/logs/cubesigner-session.log'), 'utf8')).include('Session refresh failed')
+      expect(fs.existsSync(path.join(deployment, 'secrets/cubesigner-signer-session.json'))).equal(false)
+      const calls = () => fs.readFileSync(path.join(deployment, 'cs-calls.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
+      expect(calls()).deep.equal([['session', 'list']])
+
+      fs.mkdirSync(path.join(deployment, 'secrets'), {recursive: true})
+      fs.writeFileSync(path.join(deployment, 'secrets/cubesigner-signer-session.json'), JSON.stringify({
+        expiration: Date.now() / 1000 + 3600, role_id: 'Role#fixture', session_info: {refresh_token_exp: Date.now() / 1000 + 300}, token: 'NONFUNCTIONAL_SESSION_FIXTURE',
+      }), {mode: 0o600})
+      fs.writeFileSync(path.join(deployment, 'secrets/cubesigner-signer.env'), 'DOGEOS_CUBESIGNER_SIGNER_CS_KEY_ID="Key#fixture"\n')
       await runner.run(session, spec, deployment, {} as PreparationPlan)
-      const file = path.join(deployment, 'secrets/cubesigner-signer-session.json')
-      expect(JSON.parse(fs.readFileSync(file, 'utf8')).role_id).equal('Role#fixture')
-      expect(fs.statSync(file).mode % 0o1000).equal(0o600)
-      const created = fs.readFileSync(file, 'utf8')
-      await runner.run(session, spec, deployment, {} as PreparationPlan)
-      expect(fs.readFileSync(file, 'utf8')).equal(created)
-      const calls = fs.readFileSync(path.join(deployment, 'cs-calls.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
-      expect(calls).length(2)
-      expect(calls[1]).include('--role-id=Role#fixture')
+      expect(calls()).length(1)
     } finally {
       if (previousPath === undefined) delete process.env.PATH
       else process.env.PATH = previousPath
+      if (previousToken === undefined) delete process.env.CUBESIGNER_MANAGEMENT_TOKEN_FILE
+      else process.env.CUBESIGNER_MANAGEMENT_TOKEN_FILE = previousToken
     }
   })
 

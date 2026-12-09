@@ -504,27 +504,30 @@ Create a replacement CubeSigner signer session and write its local Secret inputs
 ```
 USAGE
   $ scrollsdk cubesigner refresh-session [--doge-config <value>] [--email <value>] [--environment <value>] [--json] [-N]
-    [--org-id <value>]
+    [--org-id <value>] [--session-file <value>]
 
 FLAGS
-  -N, --non-interactive      Run without prompts. Requires --doge-config. If not logged in, also requires --org-id and
-                             --email.
-      --doge-config=<value>  Path to Dogecoin config file
-      --email=<value>        CubeSigner account email (for non-interactive login if not already logged in)
-      --environment=<value>  [default: gamma] CubeSigner environment (default: gamma)
-      --json                 Output in JSON format (stdout for data, stderr for logs)
-      --org-id=<value>       CubeSigner organization ID (for non-interactive login if not already logged in)
+  -N, --non-interactive       Run without prompts. Requires --doge-config. If not logged in, also requires --org-id and
+                              --email.
+      --doge-config=<value>   Path to Dogecoin config file
+      --email=<value>         CubeSigner account email (for non-interactive login if not already logged in)
+      --environment=<value>   [default: gamma] CubeSigner environment (default: gamma)
+      --json                  Output in JSON format (stdout for data, stderr for logs)
+      --org-id=<value>        CubeSigner organization ID (for non-interactive login if not already logged in)
+      --session-file=<value>  Management session file (default: CUBESIGNER_MANAGEMENT_TOKEN_FILE or the cs CLI
+                              management session)
 
 DESCRIPTION
   Create a replacement CubeSigner signer session and write its local Secret inputs
 
-  Generated signer sessions use fixed service lifetimes:
-  session-lifetime=31536000s (365 days), auth-lifetime=7200s (2 hours), refresh-lifetime=604800s (7 days), and
-  grace-lifetime=30s.
+  The session follows the Core runbook section "6. Sessions": scope sign:btc:psbt:doge, auth lifetime 300 s, refresh
+  lifetime 86400 s, grace 30 s, and the session lifetime from bridge.cubesigner.runtimeSessionLifetimeSeconds (30 days
+  by default). setup verify-activation accepts it in both CubeSigner modes.
 
   This command writes local files under ./secrets. Push the refreshed secrets with setup push-secrets --cubesigner-only,
   then restart CubeSigner signer pods after clearing /app/.sessions/main_cs_session.json so the new Secret seed is
-  copied into the active session cache.
+  copied into the active session cache. The previous session stays valid: revoke it once the signer is ready and signing
+  with the new one.
 
 EXAMPLES
   $ scrollsdk cubesigner refresh-session
