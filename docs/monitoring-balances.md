@@ -97,3 +97,43 @@ thresholds follow Helm values. Configure Slack and email recipients in Grafana
 contact points and notification policies; email also requires working SMTP
 configuration. Consult the scroll-monitor chart README for alert migration,
 SMTP configuration, and collection-failure alerts.
+
+## Initial funding
+
+Two of these accounts need funds before the chain runs normally. The balance
+alerts report a shortfall, but no setup step funds either account.
+
+### Fee-oracle L2 sender
+
+A fresh genesis gives the fee-oracle sender no balance, and setup cannot fund it
+because L2 funds exist only after the chain starts. Until it is funded:
+
+- every `setL1BaseFeeAndBlobBaseFee` transaction is rejected for insufficient funds;
+- `l1BaseFee` and `l1BlobBaseFee` stay 0, so L2 transactions pay no L1 data fee;
+- `FeeOracleAccountBalanceLow` fires.
+
+After `render-final`, the stage report's `feeOracleFunding` entry names the sender
+address and the alert threshold (`balanceMonitoring.ethereum.feeOracle.minimumEth`,
+5 by default). Once the L2 chain is running, transfer more than that amount on L2
+to the sender, for example from the genesis deployer. The fee-oracle needs no
+restart; its next update succeeds.
+
+### Withdrawal Processor fee wallet
+
+`bridge.targetAmountsSats.feeWallet` sets the fee wallet's initial balance. Every
+WF transaction spends from it at `bridge.feeRateSatsPerKvb`, so size the amount
+for the runway you want. Daily use is roughly the number of WF transactions per
+day multiplied by their fee. For reference, a devnet whose AdvanceL1 transactions
+ran almost continuously spent about 1.5 DOGE per day at 1,000,000 sat/kvB.
+
+Keep the initial amount well above the `FeeWalletBalanceLow` threshold:
+
+- `balanceMonitoring.feeWallet.minimumDoge` is 100 DOGE when the values leave it unset;
+- `monitoring.alerts.feeWalletMinimumDoge` in the spec overrides it.
+
+If the initial amount is below the threshold, the alert fires from the first day.
+
+To top up the wallet, send an ordinary Dogecoin transaction to the fee-wallet
+address that `setup bridge-funding` reported. The Withdrawal Processor counts the
+new outputs once they reach its confirmation depth; the
+`fee_wallet_total_unredeemed_utxo_amount` metric shows when they are counted.

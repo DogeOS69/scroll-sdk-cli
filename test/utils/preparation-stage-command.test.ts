@@ -92,4 +92,43 @@ describe('preparation stage command reporting', () => {
       fs.rmSync(directory, {force: true, recursive: true})
     }
   })
+
+  describe('fee-oracle sender funding after render', () => {
+    const sender = '0x00000000000000000000000000000000000000f1'
+    let root: string
+    const deployment = (monitor?: string) => {
+      root = fs.mkdtempSync(path.join(os.tmpdir(), 'stage-report-fee-oracle-'))
+      fs.mkdirSync(path.join(root, '.data'))
+      fs.mkdirSync(path.join(root, 'values'))
+      fs.writeFileSync(path.join(root, '.data/doge-config.toml'), `[signers.l2GasOracleSender]\nbackend = "local"\n\n[accounts]\nL2_GAS_ORACLE_SENDER_ADDR = "${sender}"\n`)
+      fs.writeFileSync(path.join(root, 'values/fee-oracle-production.yaml'), 'env: {}\n')
+      if (monitor !== undefined) fs.writeFileSync(path.join(root, 'values/scroll-monitor-production.yaml'), monitor)
+      return root
+    }
+
+    const report = (directory: string, steps: Record<string, string>) => {
+      const log = sinon.stub(console, 'log')
+      reportPreparationStage(new JsonOutputContext('setup render', true), 'render', directory, {files: {}, nextStage: 'signer-session', planId: 'test-plan', status: 'stage-complete', steps} as PreparationState)
+      return JSON.parse(log.firstCall.args[0]).data
+    }
+
+    afterEach(() => fs.rmSync(root, {force: true, recursive: true}))
+
+    it('names the sender and the monitor threshold once render-final completes', () => {
+      const data = report(deployment('balanceMonitoring:\n  ethereum:\n    feeOracle:\n      minimumEth: 20\n'), {'render-final': 'completed'})
+      expect(data.feeOracleFunding).to.include({address: sender, minimumBalance: 20})
+      expect(data.feeOracleFunding.instruction).to.include(sender).and.include('more than 20 DOGE')
+    })
+
+    it('falls back to the default threshold without a monitor value', () => {
+      expect(report(deployment(), {'render-final': 'completed'}).feeOracleFunding.minimumBalance).to.equal(5)
+    })
+
+    it('stays silent before render-final or without a fee-oracle release', () => {
+      expect(report(deployment(), {'render-preliminary': 'completed'}).feeOracleFunding).to.equal(undefined)
+      sinon.restore()
+      fs.rmSync(path.join(root, 'values/fee-oracle-production.yaml'))
+      expect(report(root, {'render-final': 'completed'}).feeOracleFunding).to.equal(undefined)
+    })
+  })
 })

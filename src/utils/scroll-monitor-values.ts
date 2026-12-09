@@ -9,6 +9,9 @@ import {grafanaAdminReference} from './grafana-admin.js'
 import {withScrapeJob} from './scrape-jobs.js'
 import {getRequiredManagedSignerAddress} from './signer-roles.js'
 
+/** Default FeeOracleAccountBalanceLow threshold, in native L2 units. */
+export const FEE_ORACLE_MINIMUM_BALANCE = 5
+
 const ATTESTATION_SIGNER_JOB = 'attestation-signer'
 
 interface MonitorChange {
@@ -196,7 +199,7 @@ export function reconcileScrollMonitorBalances(values: any, inputs: MonitorInput
   if (balance.feeWallet.enabled === undefined) set(balance.feeWallet, 'enabled', true, 'feeWallet.')
   threshold(balance.feeWallet, 'minimumDoge', 100, 'feeWallet.')
 
-  for (const [account, minimumEth] of [['feeOracle', 5], ['ethDaSubmitter', 0.1]] as const) {
+  for (const [account, minimumEth] of [['feeOracle', FEE_ORACLE_MINIMUM_BALANCE], ['ethDaSubmitter', 0.1]] as const) {
     const prefix = `ethereum.${account}.`
     const target = mapping(balance.ethereum[account], `balanceMonitoring.ethereum.${account}`)
     balance.ethereum[account] = target
