@@ -11,6 +11,7 @@ import type {DogeConfig} from '../../src/types/doge-config.js'
 import type {PreparationPlan} from '../../src/utils/preparation-plan.js'
 
 import {ExportDeploymentKitCommand} from '../../src/commands/setup/export-deployment-kit.js'
+import PublishDeploymentKit from '../../src/commands/setup/publish-deployment-kit.js'
 import {writeDeploymentKit} from '../../src/utils/deployment-kit.js'
 import {deploymentKitBlockers, recordDeploymentKitPublication, withoutPendingDeploymentKit} from '../../src/utils/deployment-kit-record.js'
 import {awaitDeploymentKitPublication, exportPreparationDeploymentKit, publishPreparationDeploymentKit} from '../../src/utils/preparation-deployment-kit.js'
@@ -619,6 +620,19 @@ describe('real-proof program bundle publication', () => {
     for (const file of kitFiles) {
       expect(fs.readFileSync(path.join(applied.kitDir, file)).equals(fs.readFileSync(path.join(direct.kitDir, file))), file).to.equal(true)
     }
+  })
+
+  it('setup publish-deployment-kit --dir inspects the kit of another directory', async () => {
+    deploymentKitFixture()
+    fs.appendFileSync(path.join(root, '.data/doge-config.toml'), '\n[proofArtifacts.s3]\nbucket = "dogeos-proof-artifacts"\nregion = "us-east-1"\nkeyPrefix = "devnet/instance"\n')
+    const {kit} = await exportPreparationDeploymentKit(root)
+    const printed: string[] = []
+    const log = sinon.stub(console, 'log').callsFake((line: unknown) => {printed.push(String(line))})
+    const cwd = process.cwd()
+    process.chdir(os.tmpdir())
+    try {await PublishDeploymentKit.run(['--dir', root, '--json'])} finally {process.chdir(cwd); log.restore()}
+    const report = JSON.parse(printed.join('\n'))
+    expect(report.data).to.include({applied: false, bucket: 'dogeos-proof-artifacts', keyPrefix: `devnet/instance/deployment-kits/${kit.kitVersion}/`, manifest_sha256: kit.manifestSha256, region: 'us-east-1', version: kit.kitVersion})
   })
 
   it('runs kit stages: wait, record, then resume as a no-op', async () => {

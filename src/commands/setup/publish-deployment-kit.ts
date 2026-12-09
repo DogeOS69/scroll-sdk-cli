@@ -1,4 +1,5 @@
 import {Command, Flags} from '@oclif/core'
+import path from 'node:path'
 
 import {readProofArtifactStore} from '../../utils/artifact-stores.js'
 import {readPublicationKit} from '../../utils/deployment-kit-publication.js'
@@ -12,6 +13,7 @@ export default class PublishDeploymentKit extends Command {
   static flags = {
     apply: Flags.boolean({default: false, description: "Upload missing immutable objects and ensure the deployment's anonymous GetObject grant covers its deployment-kits/ namespace"}),
     'aws-profile': Flags.string({description: 'AWS profile used for kit publication'}),
+    dir: Flags.string({description: 'Deployment directory that holds the exported kit [default: current directory]'}),
     json: Flags.boolean({default: false, description: 'Output structured JSON'}),
   }
 
@@ -22,7 +24,7 @@ export default class PublishDeploymentKit extends Command {
     const {flags} = await this.parse(PublishDeploymentKit)
     const output = new JsonOutputContext('setup publish-deployment-kit', flags.json)
     try {
-      const root = process.cwd()
+      const root = path.resolve(flags.dir ?? process.cwd())
       if (!flags.apply) {
         const {configPath, kit} = await exportPreparationDeploymentKit(root)
         const {store} = readProofArtifactStore(root, configPath)
