@@ -293,12 +293,14 @@ scrollsdk setup cubesigner-policy handoff --dir . --kind sealed-upgrade \
 multiple IDs. The adapter accepts the pinned
 Core `mfa` output including its final `RESULT:` line and JSONL operation log.
 It pins private copies and refuses a silently changed request/Council/lifetime.
-Upgrading from a CLI that required `--session-lifetime`: an archived handoff that
-records a lifetime keeps applying it, so set
-`bridge.cubesigner.runtimeSessionLifetimeSeconds` to that value and regenerate
-configuration, then refresh the handoff with the same `--session-lifetime`. To drop
-the recorded value instead, remove `.scrollsdk/inputs/cubesigner-policy/governance.json`
-and archive a new handoff without the flag.
+Upgrading from a CLI that required `--session-lifetime`: when the deployment does
+not set `bridge.cubesigner.runtimeSessionLifetimeSeconds`, the lifetime recorded in
+the archived handoff applies (a prepared deployment cannot change its spec). When
+the deployment sets it, the recorded value must be equal, or `prepare-session` and
+`verify-activation` fail. Refresh such a handoff with the same `--session-lifetime`;
+to drop the recorded value, remove
+`.scrollsdk/inputs/cubesigner-policy/governance.json` and archive a new handoff
+without the flag.
 A rejection deletes the request; missing snapshots are reported unknown, never
 assumed approved. Expired/partial/mismatched approvals fail. After timeout, inspect
 current attachment and preserve the successful operation record; do not republish,

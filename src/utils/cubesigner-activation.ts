@@ -25,18 +25,29 @@ import {normalizeCompressedSecp256k1PublicKey} from './secp256k1-public-key.js'
 export const ACTIVATION_REPORT = '.scrollsdk/cubesigner-activation.json'
 const SESSION_SCOPE = 'sign:btc:psbt:doge'
 
+export type RuntimeSessionLifetimeSource = 'default' | 'deployment-spec' | 'governance-handoff'
+
 /**
- * Maximum runtime session lifetime from the reviewed deployment spec
- * (`bridge.cubesigner.runtimeSessionLifetimeSeconds`, default 30 days). A legacy
- * governance handoff is never required and never overrides it: a different
- * recorded lifetime fails closed instead of being silently replaced.
+ * Maximum runtime session lifetime and where it came from: the deployment spec
+ * (`bridge.cubesigner.runtimeSessionLifetimeSeconds`), else the lifetime a legacy
+ * governance handoff recorded (prepared deployments cannot change their spec),
+ * else the 30-day default. When both the spec and a handoff set it they must agree.
  */
-export function runtimeSessionLifetime(selection: {runtimeSessionLifetimeSeconds?: unknown} | undefined, handoff?: any): number {
-  const lifetime = selection?.runtimeSessionLifetimeSeconds ?? DEFAULT_RUNTIME_SESSION_LIFETIME_SECONDS
-  requirePolicy(isRuntimeSessionLifetime(lifetime), `bridge.cubesigner.runtimeSessionLifetimeSeconds must be ${RUNTIME_SESSION_LIFETIME_RANGE}`)
+export function resolveRuntimeSessionLifetime(selection: {runtimeSessionLifetimeSeconds?: unknown} | undefined, handoff?: any): {lifetime: number; source: RuntimeSessionLifetimeSource} {
+  const spec = selection?.runtimeSessionLifetimeSeconds
   const recorded = handoff?.runtimeSession?.session
+  const [lifetime, source]: [unknown, RuntimeSessionLifetimeSource] = spec === undefined
+    ? (recorded === undefined ? [DEFAULT_RUNTIME_SESSION_LIFETIME_SECONDS, 'default'] : [recorded, 'governance-handoff'])
+    : [spec, 'deployment-spec']
+  requirePolicy(isRuntimeSessionLifetime(lifetime), source === 'governance-handoff'
+    ? `The governance handoff records a ${recorded} second session lifetime; it must be ${RUNTIME_SESSION_LIFETIME_RANGE}`
+    : `bridge.cubesigner.runtimeSessionLifetimeSeconds must be ${RUNTIME_SESSION_LIFETIME_RANGE}`)
   requirePolicy(recorded === undefined || recorded === lifetime, `The governance handoff records a ${recorded} second session lifetime, but the deployment selects ${lifetime} seconds; set bridge.cubesigner.runtimeSessionLifetimeSeconds to the reviewed value and regenerate configuration, or archive a handoff that records the same lifetime or none`)
-  return lifetime
+  return {lifetime: lifetime as number, source}
+}
+
+export function runtimeSessionLifetime(selection: {runtimeSessionLifetimeSeconds?: unknown} | undefined, handoff?: any): number {
+  return resolveRuntimeSessionLifetime(selection, handoff).lifetime
 }
 
 /** Read an optional governance handoff. An explicitly named file must exist; the default location may be absent. */
@@ -220,7 +231,7 @@ export async function verifyCubesignerActivation(options: {
   }
 
   requirePolicy(proofFileHash(configFile) === configHash && proofFileHash(valuesFile) === valuesHash
-    && (provided ? proofFileHash(provided.file) === provided.sha256 : !readOptionalGovernanceHandoff(root, options.governance)), 'Activation inputs changed during verification')
+    && (provided ? proofFileHash(provided.file) === provided.sha256 : !fs.lstatSync(path.resolve(root, GOVERNANCE_INPUT), {throwIfNoEntry: false})), 'Activation inputs changed during verification')
   resolveCubesignerPolicy({deploymentDir: root, keys, network: config.network, scope: 'preparation', selection: config.cubesigner})
   const result = {acceptance, activation: options.policyOnly ? 'pending-runtime-session' : 'verified', checkedAt: new Date().toISOString(),
     configSha256: configHash, configuration: 'prepared', credentials: options.policyOnly ? 'not-checked' : 'metadata-and-delivery-verified', governance,

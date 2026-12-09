@@ -24,14 +24,16 @@ export function createGovernanceHandoff(options: {approval: string[]; config: st
   requirePolicy(/^NamedPolicy#[\da-f-]{36}$/.test(state.policy_id), 'Concrete policy ID required')
   const request = {body: {policy: [{RequireRoleSession: [state.role_id]}, `${state.policy_id}/${version}`]}, method: 'PATCH', path: `/v0/org/${config.org_id}/keys/${state.key_id}`}
   const operations = read(options.operations).trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
-  // The deployment spec owns the session lifetime; an archived value may only restate it.
-  const runtimeSession = options.sessionLifetime === undefined ? undefined
-    : {auth: 300, refresh: 86_400, scope: 'sign:btc:psbt:doge', session: runtimeSessionLifetime(deployment.cubesigner, {runtimeSession: {session: options.sessionLifetime}})}
   requirePolicy(options.kind !== 'initial-provisioning' || options.provisioning || options.initialSealLastReviewed, 'Initial provisioning needs reviewed seal-last evidence')
   const input = localPath(root, GOVERNANCE_INPUT)
+  const previous = fs.existsSync(input) ? JSON.parse(fs.readFileSync(proofRegularFile(input), 'utf8')) : undefined
+  // The deployment owns the session lifetime (spec, else a legacy archived value); the flag may only restate it.
+  const lifetime = runtimeSessionLifetime(deployment.cubesigner, previous)
+  requirePolicy(options.sessionLifetime === undefined || options.sessionLifetime === lifetime,
+    `--session-lifetime ${options.sessionLifetime} must equal the deployment's session lifetime (${lifetime} seconds, from bridge.cubesigner.runtimeSessionLifetimeSeconds, an archived handoff or the default)`)
+  const runtimeSession = options.sessionLifetime === undefined ? undefined : {auth: 300, refresh: 86_400, scope: 'sign:btc:psbt:doge', session: lifetime}
   const configText = read(options.config)
-  if (fs.existsSync(input)) {
-    const previous = JSON.parse(fs.readFileSync(proofRegularFile(input), 'utf8'))
+  if (previous) {
     requirePolicy(isDeepStrictEqual(previous.request, request) && previous.config.sha256 === `sha256:${digest(configText)}`
       && previous.kind === options.kind, 'Exact request or Council policy changed; review a new handoff explicitly')
     const recorded = previous.runtimeSession?.session

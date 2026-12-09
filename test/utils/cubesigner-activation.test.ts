@@ -11,7 +11,7 @@ import sinon from 'sinon'
 
 import {bridgeHash, parseBridgeScript} from '../../src/utils/bridge-rotation.js'
 import {importLiveAcceptance} from '../../src/utils/cubesigner-acceptance.js'
-import {ACTIVATION_REPORT, runtimeSessionLifetime, validateSignerEnvironment, verifyCubesignerActivation} from '../../src/utils/cubesigner-activation.js'
+import {ACTIVATION_REPORT, resolveRuntimeSessionLifetime, runtimeSessionLifetime, validateSignerEnvironment, verifyCubesignerActivation} from '../../src/utils/cubesigner-activation.js'
 import {GOVERNANCE_CORE_REVISION, GOVERNANCE_INPUT, POLICY_EDIT_SCOPES, verifyRoleAttestation} from '../../src/utils/cubesigner-governance.js'
 import {createGovernanceHandoff} from '../../src/utils/cubesigner-governance-handoff.js'
 import {cubesignerPolicyEnvironment, resolveCubesignerPolicy} from '../../src/utils/cubesigner-policy-receipts.js'
@@ -426,6 +426,17 @@ describe('prepare expected CubeSigner policy and guard activation', () => {
       expect(seen[0].lifetimes).deep.equal({auth: 300, grace: 30, refresh: 86_400, session: 3600})
       expect(seen[0].purpose).match(/^scrollsdk-signer-[\da-f]{20}$/)
     })
+    it('keeps a legacy handoff lifetime when the prepared deployment does not set one', async () => {
+      setLifetime()
+      remote.key.policy = [{RequireRoleSession: [key.roleId]}, `${policyId}/v1`]
+      const seed = JSON.parse(fs.readFileSync(path.join(root, 'secrets/cubesigner-signer-session.json'), 'utf8'))
+      fs.rmSync(path.join(root, 'secrets/cubesigner-signer-session.json'))
+      let lifetimes: any
+      const create = async (_role: string, _purpose: string, value: any) => {lifetimes = value; return seed}
+      const prepared: any = await prepareRuntimeSession({client, create, directory: root})
+      expect(prepared).include({sessionLifetimeSeconds: 3600, sessionLifetimeSource: 'governance-handoff', status: 'session-prepared'})
+      expect(lifetimes.session).equal(3600)
+    })
     it('defaults the session lifetime to 30 days', async () => {
       dropHandoff()
       setLifetime()
@@ -453,6 +464,11 @@ describe('prepare expected CubeSigner policy and guard activation', () => {
       expect(runtimeSessionLifetime({runtimeSessionLifetimeSeconds: 7_776_000})).equal(7_776_000)
       for (const value of [299, 0, -1, 3600.5, '3600', 7_776_001, 25_920_000]) expect(() => runtimeSessionLifetime({runtimeSessionLifetimeSeconds: value})).throw('from 300 to 7776000')
       expect(() => runtimeSessionLifetime({runtimeSessionLifetimeSeconds: 3600}, {runtimeSession: {session: 7200}})).throw('7200 second session lifetime')
+      // A prepared deployment without the spec field keeps the lifetime its legacy handoff recorded.
+      expect(resolveRuntimeSessionLifetime({}, {runtimeSession: {session: 86_400}})).deep.equal({lifetime: 86_400, source: 'governance-handoff'})
+      expect(resolveRuntimeSessionLifetime({runtimeSessionLifetimeSeconds: 3600})).deep.equal({lifetime: 3600, source: 'deployment-spec'})
+      expect(resolveRuntimeSessionLifetime({})).deep.equal({lifetime: 2_592_000, source: 'default'})
+      expect(() => runtimeSessionLifetime({}, {runtimeSession: {session: 100}})).throw('handoff records a 100 second session lifetime; it must be')
       dropHandoff()
       setLifetime(299)
       fs.rmSync(path.join(root, 'secrets/cubesigner-signer-session.json'))
@@ -477,7 +493,7 @@ describe('prepare expected CubeSigner policy and guard activation', () => {
     expect(result.outcomes.approvals[0].status).equal('threshold-recorded-execution-required')
     expect(createGovernanceHandoff(args).evidence).equal(result.evidence)
     expect(() => createGovernanceHandoff({...args, initialSealLastReviewed: true, kind: 'initial-provisioning'})).throw('changed')
-    expect(() => createGovernanceHandoff({...args, sessionLifetime: 7200})).throw('deployment selects 3600 seconds')
+    expect(() => createGovernanceHandoff({...args, sessionLifetime: 7200})).throw('--session-lifetime 7200 must equal the deployment')
     const withoutLifetime: Partial<typeof args> = {...args}
     delete withoutLifetime.sessionLifetime
     expect(() => createGovernanceHandoff(withoutLifetime as typeof args)).throw('pass --session-lifetime 3600')

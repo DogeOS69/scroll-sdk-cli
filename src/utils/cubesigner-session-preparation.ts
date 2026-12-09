@@ -5,7 +5,7 @@ import path from 'node:path'
 
 import type {ActivationClient} from './cubesigner-activation-client.js'
 
-import {readOptionalGovernanceHandoff, runtimeSessionLifetime, validateRuntimeSession} from './cubesigner-activation.js'
+import {readOptionalGovernanceHandoff, resolveRuntimeSessionLifetime, validateRuntimeSession} from './cubesigner-activation.js'
 import {pinnedEvidence, requirePolicy} from './cubesigner-governance.js'
 import {resolveCubesignerPolicy} from './cubesigner-policy-receipts.js'
 import {digest, localPath, privateWrite, writeJson} from './preparation-io.js'
@@ -34,7 +34,7 @@ export async function prepareRuntimeSession(options: {client: ActivationClient; 
     requirePolicy(reviewed.org_id === client.organization && handoff.environment === client.environment && state.role_id === key.roleId && state.key_id === key.keyId, 'Reviewed runtime identity mismatch')
   }
 
-  const sessionLifetime = runtimeSessionLifetime(config.cubesigner, handoff)
+  const {lifetime: sessionLifetime, source: lifetimeSource} = resolveRuntimeSessionLifetime(config.cubesigner, handoff)
   const remoteKey: any = await client.key(key.roleId, key.keyId)
   const role: any = await client.role(key.roleId)
   requirePolicy(role.role_id === key.roleId && role.enabled === true && remoteKey.key_id === key.keyId && remoteKey.material_id === key.materialId && remoteKey.enabled === true, 'Selected role/key authorization is unavailable')
@@ -55,7 +55,6 @@ export async function prepareRuntimeSession(options: {client: ActivationClient; 
   privateWrite(localPath(root, 'secrets/cubesigner-signer.env'), `DOGEOS_CUBESIGNER_SIGNER_CS_KEY_ID="${key.keyId}"\n`)
   validateRuntimeSession(root, client, key, sessionLifetime, await client.sessions(key.roleId))
   writeJson(journal, {checkedAt: new Date().toISOString(), purpose, roleId: key.roleId, status: 'prepared'})
-  const lifetimeSource = config.cubesigner?.runtimeSessionLifetimeSeconds === undefined ? 'default' : 'deployment-spec'
   return {instruction: 'Upload is separate. Activation remains pending; existing active caches require explicit operator-controlled rotation. No pod was restarted.'
     + (lifetimeSource === 'default' ? ` The session lifetime is the ${sessionLifetime} second default; set bridge.cubesigner.runtimeSessionLifetimeSeconds to choose it explicitly.` : ''),
   nextCommand: 'scrollsdk setup upload-secrets --dir .', sessionLifetimeSeconds: sessionLifetime, sessionLifetimeSource: lifetimeSource, status: 'session-prepared'}
