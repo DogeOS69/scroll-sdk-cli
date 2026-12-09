@@ -52,7 +52,7 @@ commits (or approved compiler image), independently reproduced Wasm hash, test
 report, program/verifier identity digests, and full resolver URL. The reviewed
 maximum runtime-session lifetime is a deployment setting,
 `bridge.cubesigner.runtimeSessionLifetimeSeconds` (default 2592000 seconds,
-30 days; at least 300). The governance owner keeps the Core config/state; the
+30 days; from 300 to 7776000, 90 days). The governance owner keeps the Core config/state; the
 signer operator does not need them. Council members cannot also be the configured owner, operator,
 publisher or proposer. Use the reviewed quorum; there is no default 2-of-2 policy.
 
@@ -293,6 +293,12 @@ scrollsdk setup cubesigner-policy handoff --dir . --kind sealed-upgrade \
 multiple IDs. The adapter accepts the pinned
 Core `mfa` output including its final `RESULT:` line and JSONL operation log.
 It pins private copies and refuses a silently changed request/Council/lifetime.
+Upgrading from a CLI that required `--session-lifetime`: an archived handoff that
+records a lifetime keeps applying it, so set
+`bridge.cubesigner.runtimeSessionLifetimeSeconds` to that value and regenerate
+configuration, then refresh the handoff with the same `--session-lifetime`. To drop
+the recorded value instead, remove `.scrollsdk/inputs/cubesigner-policy/governance.json`
+and archive a new handoff without the flag.
 A rejection deletes the request; missing snapshots are reported unknown, never
 assumed approved. Expired/partial/mismatched approvals fail. After timeout, inspect
 current attachment and preserve the successful operation record; do not republish,

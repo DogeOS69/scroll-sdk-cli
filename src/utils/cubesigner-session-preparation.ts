@@ -55,5 +55,8 @@ export async function prepareRuntimeSession(options: {client: ActivationClient; 
   privateWrite(localPath(root, 'secrets/cubesigner-signer.env'), `DOGEOS_CUBESIGNER_SIGNER_CS_KEY_ID="${key.keyId}"\n`)
   validateRuntimeSession(root, client, key, sessionLifetime, await client.sessions(key.roleId))
   writeJson(journal, {checkedAt: new Date().toISOString(), purpose, roleId: key.roleId, status: 'prepared'})
-  return {instruction: 'Upload is separate. Activation remains pending; existing active caches require explicit operator-controlled rotation. No pod was restarted.', nextCommand: 'scrollsdk setup upload-secrets --dir .', status: 'session-prepared'}
+  const lifetimeSource = config.cubesigner?.runtimeSessionLifetimeSeconds === undefined ? 'default' : 'deployment-spec'
+  return {instruction: 'Upload is separate. Activation remains pending; existing active caches require explicit operator-controlled rotation. No pod was restarted.'
+    + (lifetimeSource === 'default' ? ` The session lifetime is the ${sessionLifetime} second default; set bridge.cubesigner.runtimeSessionLifetimeSeconds to choose it explicitly.` : ''),
+  nextCommand: 'scrollsdk setup upload-secrets --dir .', sessionLifetimeSeconds: sessionLifetime, sessionLifetimeSource: lifetimeSource, status: 'session-prepared'}
 }

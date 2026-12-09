@@ -422,8 +422,8 @@ TEE public key. An explicit `bridge.cubesigner.publicKey` remains supported.
 `bridge.cubesigner.runtimeSessionLifetimeSeconds` is the reviewed maximum lifetime,
 in seconds, of the signer's role session created by `setup signer-session`
 (`cubesigner-policy prepare-session`), following the Core runbook's section
-"6. Sessions". It is optional, must be an integer of at least 300, and defaults to
-2592000 (30 days). It is copied to `[cubesigner]` in `.data/doge-config.toml` when
+"6. Sessions". It is optional, must be an integer from 300 to 7776000 (90 days), and defaults to
+2592000 (30 days); `setup signer-session` reports when the default is used. It is copied to `[cubesigner]` in `.data/doge-config.toml` when
 set, and `verify-activation` rejects a runtime session whose total lifetime exceeds
 it. The auth (300 seconds) and refresh (86400 seconds) lifetimes are fixed. The recovery
 threshold and future block-height `bridge.recovery.timelock` must also be explicit. Attestation public keys and their order come from

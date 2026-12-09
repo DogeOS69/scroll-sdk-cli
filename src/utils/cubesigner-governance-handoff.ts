@@ -33,7 +33,11 @@ export function createGovernanceHandoff(options: {approval: string[]; config: st
   if (fs.existsSync(input)) {
     const previous = JSON.parse(fs.readFileSync(proofRegularFile(input), 'utf8'))
     requirePolicy(isDeepStrictEqual(previous.request, request) && previous.config.sha256 === `sha256:${digest(configText)}`
-      && previous.kind === options.kind && previous.runtimeSession?.session === runtimeSession?.session, 'Exact request or Council/session policy changed; review a new handoff explicitly')
+      && previous.kind === options.kind, 'Exact request or Council policy changed; review a new handoff explicitly')
+    const recorded = previous.runtimeSession?.session
+    requirePolicy(recorded === runtimeSession?.session, `The archived handoff records a ${recorded ?? 'missing'} second session lifetime and this one records ${runtimeSession?.session ?? 'none'}; `
+      + (recorded === undefined ? 'omit --session-lifetime' : `pass --session-lifetime ${recorded} (it must equal bridge.cubesigner.runtimeSessionLifetimeSeconds)`)
+      + ` to refresh it, or remove ${GOVERNANCE_INPUT} to review a new handoff`)
   }
 
   const contents: Record<string, string> = {'config.json': configText, 'operations.json': JSON.stringify(operations), 'state.json': read(options.state)}

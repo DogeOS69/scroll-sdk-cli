@@ -2,6 +2,7 @@
 import * as toml from '@iarna/toml'
 import * as yaml from 'js-yaml'
 import {execFileSync} from 'node:child_process'
+import {createHash} from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import {isDeepStrictEqual} from 'node:util'
@@ -13,7 +14,7 @@ import {validateLiveAcceptance} from './cubesigner-acceptance.js'
 import {GOVERNANCE_INPUT, requirePolicy, verifyAttestedKeyBinding, verifyGovernanceEvidence, verifyRoleAttestation} from './cubesigner-governance.js'
 import {matchesCubesignerOrganization} from './cubesigner-organization.js'
 import {cubesignerPolicyEnvironment, resolveCubesignerPolicy} from './cubesigner-policy-receipts.js'
-import {DEFAULT_RUNTIME_SESSION_LIFETIME_SECONDS, MIN_RUNTIME_SESSION_LIFETIME_SECONDS, cubesignerSessionExpiration, isRuntimeSessionLifetime} from './cubesigner-session-format.js'
+import {DEFAULT_RUNTIME_SESSION_LIFETIME_SECONDS, RUNTIME_SESSION_LIFETIME_RANGE, cubesignerSessionExpiration, isRuntimeSessionLifetime} from './cubesigner-session-format.js'
 import {jsonContentEqual} from './json-content.js'
 import {isDogecoinMainnet} from './mainnet-proof-posture.js'
 import {localPath, writeJson} from './preparation-io.js'
@@ -32,7 +33,7 @@ const SESSION_SCOPE = 'sign:btc:psbt:doge'
  */
 export function runtimeSessionLifetime(selection: {runtimeSessionLifetimeSeconds?: unknown} | undefined, handoff?: any): number {
   const lifetime = selection?.runtimeSessionLifetimeSeconds ?? DEFAULT_RUNTIME_SESSION_LIFETIME_SECONDS
-  requirePolicy(isRuntimeSessionLifetime(lifetime), `bridge.cubesigner.runtimeSessionLifetimeSeconds must be an integer of at least ${MIN_RUNTIME_SESSION_LIFETIME_SECONDS} seconds`)
+  requirePolicy(isRuntimeSessionLifetime(lifetime), `bridge.cubesigner.runtimeSessionLifetimeSeconds must be ${RUNTIME_SESSION_LIFETIME_RANGE}`)
   const recorded = handoff?.runtimeSession?.session
   requirePolicy(recorded === undefined || recorded === lifetime, `The governance handoff records a ${recorded} second session lifetime, but the deployment selects ${lifetime} seconds; set bridge.cubesigner.runtimeSessionLifetimeSeconds to the reviewed value and regenerate configuration, or archive a handoff that records the same lifetime or none`)
   return lifetime
@@ -42,8 +43,9 @@ export function runtimeSessionLifetime(selection: {runtimeSessionLifetimeSeconds
 export function readOptionalGovernanceHandoff(root: string, file?: string): {file: string; handoff: any; sha256: string} | undefined {
   const target = path.resolve(root, file ?? GOVERNANCE_INPUT)
   if (file === undefined && !fs.lstatSync(target, {throwIfNoEntry: false})) return undefined
-  const regular = proofRegularFile(target)
-  return {file: target, handoff: JSON.parse(fs.readFileSync(regular, 'utf8')), sha256: proofFileHash(regular)}
+  // Parse and hash the same bytes, so the verified content is the content whose hash is rechecked.
+  const bytes = fs.readFileSync(proofRegularFile(target))
+  return {file: target, handoff: JSON.parse(bytes.toString('utf8')), sha256: createHash('sha256').update(bytes).digest('hex')}
 }
 
 export function validateRuntimeSession(root: string, client: ActivationClient, key: {keyId: string; roleId: string}, sessionLifetime: number, sessions: any[], now = Date.now() / 1000): void {

@@ -930,7 +930,7 @@ describe('deployment-spec-generator', () => {
       ]);
     });
 
-    for (const [lifetime, accepted] of [[undefined, true], [300, true], [2_592_000, true], [299, false], [0, false], [3600.5, false]] as const) it(`checks CubeSigner runtime session lifetime ${lifetime}`, () => {
+    for (const [lifetime, accepted] of [[undefined, true], [300, true], [2_592_000, true], [7_776_000, true], [299, false], [0, false], [3600.5, false], [7_776_001, false], [25_920_000, false]] as const) it(`checks CubeSigner runtime session lifetime ${lifetime}`, () => {
       const spec = createMinimalSpec();
       if (lifetime !== undefined) spec.bridge.cubesigner!.runtimeSessionLifetimeSeconds = lifetime;
       const result = validateDeploymentSpec(spec);

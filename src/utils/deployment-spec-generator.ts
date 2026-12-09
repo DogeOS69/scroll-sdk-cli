@@ -2,7 +2,7 @@ import {awsWorkloadIdentity} from './aws-workload-identity.js'
 import {validateBootnodePublicP2p} from './bootnode-public-p2p.js'
 import {validateBridgeHistory} from './bridge-history.js'
 import {isCubesignerPolicyIdentifier} from './cubesigner-policy-name.js'
-import {MIN_RUNTIME_SESSION_LIFETIME_SECONDS, isRuntimeSessionLifetime} from './cubesigner-session-format.js'
+import {RUNTIME_SESSION_LIFETIME_RANGE, isRuntimeSessionLifetime} from './cubesigner-session-format.js'
 import {validateExistingAlb} from './existing-alb.js'
 import {existingNlbEntries} from './existing-nlb.js'
 import {defaultEthereumExplorer, frontendExplorerUrlProblem} from './frontend-explorer-urls.js'
@@ -858,7 +858,7 @@ export function validateDeploymentSpec(rawSpec: DeploymentSpec): ValidationResul
   if (sessionLifetime !== undefined && !isRuntimeSessionLifetime(sessionLifetime)) {
     errors.push({
       code: 'E601_INVALID_VALUE',
-      message: `bridge.cubesigner.runtimeSessionLifetimeSeconds must be an integer of at least ${MIN_RUNTIME_SESSION_LIFETIME_SECONDS} seconds`,
+      message: `bridge.cubesigner.runtimeSessionLifetimeSeconds must be ${RUNTIME_SESSION_LIFETIME_RANGE}`,
       path: 'bridge.cubesigner.runtimeSessionLifetimeSeconds',
     })
   }

@@ -418,7 +418,9 @@ describe('prepare expected CubeSigner policy and guard activation', () => {
       fs.rmSync(path.join(root, 'secrets/cubesigner-signer-session.json'))
       const seen: any[] = []
       const create = async (_role: string, purpose: string, lifetimes: any) => {seen.push({lifetimes, purpose}); return seed}
-      expect((await prepareRuntimeSession({client, create, directory: root})).status).equal('session-prepared')
+      const prepared: any = await prepareRuntimeSession({client, create, directory: root})
+      expect(prepared).include({sessionLifetimeSeconds: 3600, sessionLifetimeSource: 'deployment-spec', status: 'session-prepared'})
+      expect(prepared.instruction).not.include('default')
       expect((await prepareRuntimeSession({client, create, directory: root})).status).equal('existing-session-reused')
       expect(seen).length(1)
       expect(seen[0].lifetimes).deep.equal({auth: 300, grace: 30, refresh: 86_400, session: 3600})
@@ -431,7 +433,9 @@ describe('prepare expected CubeSigner policy and guard activation', () => {
       fs.rmSync(path.join(root, 'secrets/cubesigner-signer-session.json'))
       let lifetimes: any
       const create = async (_role: string, _purpose: string, value: any) => {lifetimes = value; return seed}
-      expect((await prepareRuntimeSession({client, create, directory: root})).status).equal('session-prepared')
+      const prepared: any = await prepareRuntimeSession({client, create, directory: root})
+      expect(prepared).include({sessionLifetimeSeconds: 2_592_000, sessionLifetimeSource: 'default', status: 'session-prepared'})
+      expect(prepared.instruction).include('2592000 second default')
       expect(lifetimes.session).equal(2_592_000)
     })
     it('refuses a legacy handoff whose lifetime differs from the spec', async () => {
@@ -446,12 +450,13 @@ describe('prepare expected CubeSigner policy and guard activation', () => {
       expect(runtimeSessionLifetime({runtimeSessionLifetimeSeconds: 300})).equal(300)
       expect(runtimeSessionLifetime({runtimeSessionLifetimeSeconds: 3600}, {runtimeSession: {session: 3600}})).equal(3600)
       expect(runtimeSessionLifetime({runtimeSessionLifetimeSeconds: 3600}, {kind: 'sealed-upgrade'})).equal(3600)
-      for (const value of [299, 0, -1, 3600.5, '3600']) expect(() => runtimeSessionLifetime({runtimeSessionLifetimeSeconds: value})).throw('at least 300')
+      expect(runtimeSessionLifetime({runtimeSessionLifetimeSeconds: 7_776_000})).equal(7_776_000)
+      for (const value of [299, 0, -1, 3600.5, '3600', 7_776_001, 25_920_000]) expect(() => runtimeSessionLifetime({runtimeSessionLifetimeSeconds: value})).throw('from 300 to 7776000')
       expect(() => runtimeSessionLifetime({runtimeSessionLifetimeSeconds: 3600}, {runtimeSession: {session: 7200}})).throw('7200 second session lifetime')
       dropHandoff()
       setLifetime(299)
       fs.rmSync(path.join(root, 'secrets/cubesigner-signer-session.json'))
-      await rejects(() => prepareRuntimeSession({client, async create() {throw new Error('unexpected mutation')}, directory: root}), 'at least 300')
+      await rejects(() => prepareRuntimeSession({client, async create() {throw new Error('unexpected mutation')}, directory: root}), 'from 300 to 7776000')
     })
   })
 
@@ -475,7 +480,7 @@ describe('prepare expected CubeSigner policy and guard activation', () => {
     expect(() => createGovernanceHandoff({...args, sessionLifetime: 7200})).throw('deployment selects 3600 seconds')
     const withoutLifetime: Partial<typeof args> = {...args}
     delete withoutLifetime.sessionLifetime
-    expect(() => createGovernanceHandoff(withoutLifetime as typeof args)).throw('changed')
+    expect(() => createGovernanceHandoff(withoutLifetime as typeof args)).throw('pass --session-lifetime 3600')
   })
   it('archives a handoff without a session lifetime; the deployment spec owns it', () => {
     fs.writeFileSync(path.join(root, 'gov-log-plain.jsonl'), JSON.stringify(executed) + '\n')
