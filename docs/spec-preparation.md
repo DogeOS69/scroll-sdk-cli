@@ -42,6 +42,10 @@ standalone Grafana admin YAML.
 See the SDK's `examples/deployment-spec.md` for the two releases' values and
 verification. Use the individual installation targets and verify each release
 before proceeding.
+Once the L2 chain is running, fund the fee-oracle L2 sender named in the stage
+report's `feeOracleFunding` entry. It starts with no balance, and no setup step
+funds it. See [initial funding](monitoring-balances.md#initial-funding), which
+also covers sizing and topping up the Withdrawal Processor fee wallet.
 
 The SDK templates disable Grafana and Dogecoin ingress by default. The CLI
 preserves the ingress switches in deployment values; generating domains does

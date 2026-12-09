@@ -1,3 +1,4 @@
+import * as toml from '@iarna/toml'
 import {Flags} from '@oclif/core'
 import * as yaml from 'js-yaml'
 import fs from 'node:fs'
@@ -12,6 +13,8 @@ import {POLICY_OUTPUT} from './preparation-cubesigner-policy.js'
 import {type PreparationState, applyPreparation} from './preparation-plan.js'
 import {CommandPreparationRunner} from './preparation-runner.js'
 import {stageCommand} from './preparation-stages.js'
+import {FEE_ORACLE_MINIMUM_BALANCE} from './scroll-monitor-values.js'
+import {getRequiredManagedSignerAddress} from './signer-roles.js'
 
 export const preparationStageFlags = {
   'defer-cubesigner': Flags.boolean({default: false, description: 'Defer signer session creation and upload; other preparation may proceed, signer activation remains pending'}),
@@ -32,6 +35,30 @@ function statusPageApply(directory: string, state: PreparationState): {instructi
   }
 }
 
+/**
+ * The fee-oracle L2 sender starts a fresh genesis with no balance, and no setup step funds it:
+ * L2 funds exist only after the chain starts. Until it is funded every fee update fails and
+ * L2 transactions pay no L1 data fee.
+ */
+function feeOracleFunding(directory: string, state: PreparationState): {address: string; instruction: string; minimumBalance: number} | undefined {
+  if (state.steps['render-final'] !== 'completed' || !fs.existsSync(path.join(directory, 'values/fee-oracle-production.yaml'))) return undefined
+  let address: string
+  try {
+    address = getRequiredManagedSignerAddress(toml.parse(fs.readFileSync(path.join(directory, '.data/doge-config.toml'), 'utf8')), 'l2GasOracleSender')
+  } catch {
+    return undefined
+  }
+
+  const monitor = path.join(directory, 'values/scroll-monitor-production.yaml')
+  const configured = fs.existsSync(monitor) ? (yaml.load(fs.readFileSync(monitor, 'utf8')) as {balanceMonitoring?: {ethereum?: {feeOracle?: {minimumEth?: unknown}}}} | undefined)?.balanceMonitoring?.ethereum?.feeOracle?.minimumEth : undefined
+  const minimumBalance = typeof configured === 'number' && configured > 0 ? configured : FEE_ORACLE_MINIMUM_BALANCE
+  return {
+    address,
+    instruction: `After the L2 chain starts, transfer more than ${minimumBalance} DOGE on L2 to the fee-oracle sender ${address}, for example from the genesis deployer. It starts with no balance; until it is funded every fee update fails and the scroll-monitor FeeOracleAccountBalanceLow alert fires`,
+    minimumBalance,
+  }
+}
+
 export function reportPreparationStage(output: JsonOutputContext, stage: PreparationStage, directory: string, state: PreparationState, deferCubesigner = false, hasSigner = false): void {
   const activationCommand = `scrollsdk setup cubesigner-policy verify-activation --dir '${directory.replaceAll("'", "'\\''")}' --kube-context '<KUBE_CONTEXT>'`
   const commandDirectory = directory === DEFAULT_DEPLOYMENT ? undefined : directory
@@ -41,7 +68,8 @@ export function reportPreparationStage(output: JsonOutputContext, stage: Prepara
   const policyBuild = state.steps['cubesigner-policy-build'] === 'completed' ? {directory: `${directory}/${POLICY_OUTPUT}`, governanceHandoff: `${directory}/.data/cubesigner-policy-governance-handoff.json`, status: 'build-prepared-governance-status-not-inferred'} : undefined
   const activation = hasSigner ? {acceptance: 'not-verified', instruction: 'Configuration preparation is not activation. Do not install cubesigner-signer until fresh activation verification passes.', nextCommand: activationCommand, status: 'pending'} : undefined
   const statusPage = statusPageApply(directory, state)
-  const report = {activation, completed: Object.keys(state.steps).filter(id => state.steps[id] === 'completed'), configuration: state.steps['render-final'] === 'completed' ? 'prepared' : 'in-progress', currentStep: state.currentStep, deferred: state.deferred ?? [], nextCommand, policyBuild, stage, status: state.status, statusPage, waiting: state.waiting}
+  const feeOracle = feeOracleFunding(directory, state)
+  const report = {activation, completed: Object.keys(state.steps).filter(id => state.steps[id] === 'completed'), configuration: state.steps['render-final'] === 'completed' ? 'prepared' : 'in-progress', currentStep: state.currentStep, deferred: state.deferred ?? [], feeOracleFunding: feeOracle, nextCommand, policyBuild, stage, status: state.status, statusPage, waiting: state.waiting}
   if (state.status === 'failed' || state.status === 'recovery-required') {
     output.error('E752_PREPARATION_STAGE_FAILED', state.waiting?.message ?? `Preparation stage ${stage} ${state.status}`, 'PREREQUISITE', state.status === 'failed', report)
   }
@@ -51,6 +79,7 @@ export function reportPreparationStage(output: JsonOutputContext, stage: Prepara
     if (nextCommand) output.info(`Continue with: ${nextCommand}`)
     else if (state.status === 'prepared') output.info('Preparation complete. Install Helm releases manually using the generated Makefile; verify its KUBE_CONTEXT and NAMESPACE defaults before installation.')
     if (statusPage) output.info(`${statusPage.instruction}: ${statusPage.nextCommand}`)
+    if (feeOracle) output.info(feeOracle.instruction)
   }
 
   output.success(report)
