@@ -586,7 +586,8 @@ must produce fresh complete results; a missing or duplicate reporter cannot reco
 an incident. `minimumProbeLocations` applies only to external mode.
 
 Automatic publication with Alloy requires `heartbeat.enabled: true` and internal
-Instatus `alertIds`. Generation/observe works without these credentials. Apply
+Instatus `alertIds`. Generation/observe works without these credentials; a spec-driven
+render selects observe until a heartbeat is configured. Apply
 reuses the existing Cron monitor and writes its Secret to `secrets/status-page/`.
 The heartbeat checks Alloy telemetry as well as the existing monitoring/delivery
 chain: HTTP target failures still send pings, telemetry loss stops them. Instatus
@@ -652,5 +653,8 @@ both components even when their business snapshot is invalid or missing. A known
 business deadline violation is independently actionable. Recovery requires both
 WF and business evidence to be healthy, followed by the recovery window.
 Automatic publication is the default when mode is omitted; missing prerequisites
-are errors, never an implicit fallback to observe. Explicit existing observe modes
+are errors, never an implicit fallback to observe. The one exception is the
+spec-driven render (`monitoring.statusPage` in the deployment spec): with Alloy
+probes and no enabled heartbeat it projects automatic components to observe and
+reports the change. Explicit existing observe modes
 remain opt-outs until migrated. SDK deposit/withdrawal examples use MAJOROUTAGE.
