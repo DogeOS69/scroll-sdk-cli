@@ -11,6 +11,34 @@ conditional on its production decisions and disposable-organization acceptance.
 CLI validation does not certify those decisions or organization export/history
 controls. The CLI implements an evidence adapter and verifier, not Council voting.
 
+### Responsibilities follow the Core runbook
+
+The authoritative procedure is dogeos-core's
+`docs/runbooks/cubesigner-tee-key-operations.md`. The CLI does not add
+preconditions beyond it:
+
+- **Governance side.** Publishing, the attachment proposal, Council approval,
+  execution and the post-attach `verify --expect-sha256 --expect-version`
+  readback belong to the org admin, custody account, publisher/proposer and the
+  Council (sections "1. Approved change" and "5. Change the verifier version on
+  a live key", steps 1-3). Council members run their own checks (section
+  "12. Council verification (any time)"). Evidence archiving is section
+  "11. Evidence".
+- **Signer side.** The signer operator creates one role session per signer
+  instance with scope `sign:btc:psbt:doge`, the default auth (300 seconds) and
+  refresh (86400 seconds) lifetimes and a bounded session lifetime (section
+  "6. Sessions"), updates the signer's production evidence and rolls the signer
+  (section 5, step 4), and confirms that `WasmPolicyExecuted` carries the new
+  hash (section 5, step 5).
+
+Core does not require the signer operator to receive the governance config,
+state, operation log or approval snapshots. In the CLI, the session lifetime
+therefore comes from the deployment spec
+(`bridge.cubesigner.runtimeSessionLifetimeSeconds`, see
+[spec preparation](spec-preparation.md)), and the
+`setup cubesigner-policy handoff` archive is optional evidence. Neither
+`prepare-session` nor `verify-activation` requires it.
+
 ## Prerequisites and private workspace
 
 Use a private deployment directory outside Git. Keep evidence files mode 0600
@@ -21,12 +49,15 @@ line or in expected-policy inputs.
 
 The release owner supplies the actual deployment-specific policy source/script
 commits (or approved compiler image), independently reproduced Wasm hash, test
-report, program/verifier identity digests, and full resolver URL. The governance
-owner supplies the reviewed Core config/state and a bounded runtime-session
-lifetime. Council members cannot also be the configured owner, operator,
+report, program/verifier identity digests, and full resolver URL. The reviewed
+maximum runtime-session lifetime is a deployment setting,
+`bridge.cubesigner.runtimeSessionLifetimeSeconds` (default 2592000 seconds,
+30 days; from 300 to 7776000, 90 days). The governance owner keeps the Core config/state; the
+signer operator does not need them. Council members cannot also be the configured owner, operator,
 publisher or proposer. Use the reviewed quorum; there is no default 2-of-2 policy.
 
-Build the pinned Core tool in a separate checkout; keep its package pins:
+The governance side builds the pinned Core tool in a separate checkout; keep its
+package pins. The signer operator needs it only to archive optional evidence:
 
 ```bash
 git -C "$CORE_REPO" worktree add --detach "$GOVERNANCE_CHECKOUT" \
@@ -145,26 +176,36 @@ blocked. This is not a claim the whole chain is operational.
 
 ## 3. Prepare runtime credentials now, or defer them
 
-Create the durable governance handoff using the existing Core config/state/log.
-An empty existing log is allowed before a proposal; no approval is required to
-prepare a session for an already authorized role.
+This follows the Core runbook's section "6. Sessions". No governance handoff and
+no attachment approval are required to prepare a session for an already
+authorized role. Review `bridge.cubesigner.runtimeSessionLifetimeSeconds` in the
+deployment spec first; when it is omitted the session lifetime is 2592000
+seconds (30 days).
 
 ```bash
-scrollsdk setup cubesigner-policy handoff --dir . --kind sealed-upgrade \
-  --config "$GOV_CONFIG" --state "$GOV_STATE" --operations "$GOV_LOG" \
-  --session-lifetime "$REVIEWED_SESSION_LIFETIME_SECONDS" --json
 scrollsdk setup render --dir .
 scrollsdk setup signer-session --dir .
 scrollsdk setup upload-secrets --dir .
 ```
 
 The explicit `signer-session` stage calls `cubesigner-policy prepare-session`;
-rendering alone creates no remote session. The runtime step validates the expected material and role access independently
-of the attachment. It reuses a valid local seed after checking remote session
-metadata; otherwise it explicitly creates a session with exactly
-`sign:btc:psbt:doge`, auth 300 seconds, refresh 86400 seconds and the reviewed
-maximum lifetime. Session creation is a provider mutation. It does not change
-key policy, vote, upload the seed or restart pods.
+rendering alone creates no remote session. The runtime step checks the single
+production key and role in `.data/doge-config.toml`, the session's
+environment/organization, that the role and key are enabled and the key's
+material ID, independently of the attachment. It reuses a valid local seed after
+checking remote session metadata; otherwise it explicitly creates a session with
+exactly `sign:btc:psbt:doge`, auth 300 seconds, refresh 86400 seconds and the
+lifetime from `bridge.cubesigner.runtimeSessionLifetimeSeconds`. Session creation
+is a provider mutation. It does not change key policy, vote, upload the seed or
+restart pods.
+
+If an older governance handoff exists at
+`.scrollsdk/inputs/cubesigner-policy/governance.json`, it is not required but is
+still checked: its config and state must bind this organization, environment,
+role and key, and a session lifetime recorded in it must equal the deployment
+setting. A different recorded lifetime fails; the CLI never silently uses either
+value in place of the other. Set the spec field to the reviewed value and
+regenerate configuration, or archive a new handoff.
 
 Runtime activation and session reuse accept both the `cs` CLI's `expiration`
 and the TypeScript SDK's `session_exp` fields (Unix seconds). Conflicting or
@@ -196,7 +237,10 @@ Each instance needs its own seed and writable refresh cache; do not share caches
 
 ## 4. Propose, approve, execute the identical request
 
-The proposer previews and executes the exact attachment while retaining
+This section is the governance side's procedure (Core runbook sections
+"1. Approved change" and "5. Change the verifier version on a live key").
+It is shown for completeness; the signer operator waits for its outcome and
+then runs `verify-activation`. The proposer previews and executes the exact attachment while retaining
 `RequireRoleSession` and the concrete `NamedPolicy#…/vN` entry. An unexpected
 additional policy requires review; it must not be silently removed.
 
@@ -227,16 +271,36 @@ identical config/state/version with all required `--mfa` IDs:
 node "$GOV" mfa "$MFA_ID" --config "$GOV_CONFIG" > "$APPROVAL_SNAPSHOT"
 node "$GOV" attach --config "$GOV_CONFIG" --state "$GOV_STATE" \
   --log "$GOV_LOG" --version "$POLICY_VERSION" --apply --mfa "$MFA_ID"
-scrollsdk setup cubesigner-policy handoff --dir . --kind sealed-upgrade \
-  --config "$GOV_CONFIG" --state "$GOV_STATE" --operations "$GOV_LOG" \
-  --approval "$APPROVAL_SNAPSHOT" \
-  --session-lifetime "$REVIEWED_SESSION_LIFETIME_SECONDS" --json
 scrollsdk setup cubesigner-policy verify-activation --dir . --policy-only --json
 ```
 
-Repeat `--approval` and `--mfa` for multiple IDs. The adapter accepts the pinned
+Repeat `--mfa` for multiple IDs.
+
+### Optional: archive governance evidence
+
+When the governance side shares its config, state, operation log and approval
+snapshots, the operator can archive them as evidence. This is optional; Core
+keeps that evidence with the governance side (section "11. Evidence").
+
+```bash
+scrollsdk setup cubesigner-policy handoff --dir . --kind sealed-upgrade \
+  --config "$GOV_CONFIG" --state "$GOV_STATE" --operations "$GOV_LOG" \
+  --approval "$APPROVAL_SNAPSHOT" --json
+```
+
+`--session-lifetime` is optional; when given it must equal
+`bridge.cubesigner.runtimeSessionLifetimeSeconds`. Repeat `--approval` for
+multiple IDs. The adapter accepts the pinned
 Core `mfa` output including its final `RESULT:` line and JSONL operation log.
 It pins private copies and refuses a silently changed request/Council/lifetime.
+Upgrading from a CLI that required `--session-lifetime`: when the deployment does
+not set `bridge.cubesigner.runtimeSessionLifetimeSeconds`, the lifetime recorded in
+the archived handoff applies (a prepared deployment cannot change its spec). When
+the deployment sets it, the recorded value must be equal, or `prepare-session` and
+`verify-activation` fail. Refresh such a handoff with the same `--session-lifetime`;
+to drop the recorded value, remove
+`.scrollsdk/inputs/cubesigner-policy/governance.json` and archive a new handoff
+without the flag.
 A rejection deletes the request; missing snapshots are reported unknown, never
 assumed approved. Expired/partial/mismatched approvals fail. After timeout, inspect
 current attachment and preserve the successful operation record; do not republish,
@@ -244,15 +308,25 @@ reattach or change genesis solely to repair a local checkpoint.
 
 Policy-only verification still exits nonzero because credentials/delivery have
 not been checked. Its private report distinguishes those missing checks.
-The full verifier uses role-scoped key access and a fresh signed **Full role
-attestation**, including the nested key, with provider-trusted JWKS. Owner-only
-key attestation is not required. It checks Council seals, quorum/members/MFA,
-ACLs, owner/type, exact request and execution. Approval snapshots and operation
-logs are reviewed Core evidence, not independently signed provider audit history;
-that limitation is reported separately from fresh binding/attestation checks.
+With or without a handoff, the verifier reads the immutable policy version and
+its Wasm hash, the key through its role, and requires the exact policy list
+`[{RequireRoleSession: [role]}, NamedPolicy#.../vN]`. It also checks a fresh
+signed **Full role attestation** against provider-trusted JWKS: the attested
+role, its only key, that key's signed record and its exact policy list. Role
+members can fetch this attestation; owner-only key attestation is not required.
 
-For an existing approved attachment, import the original config/state/log and
-approval evidence and read back its version. For older receipts lacking complete
+Without a handoff, the result and `.scrollsdk/cubesigner-activation.json`
+record `governance: not-provided`, because Core assigns attachment approval and
+Council verification to the governance side. When a handoff is present (at the
+default location or named with `--governance`), it is verified as well and a
+failure blocks activation: Council seals, quorum/members/MFA, ACLs, owner/type,
+attested role users, exact request and execution. Approval snapshots and
+operation logs are reviewed Core evidence, not independently signed provider
+audit history; that limitation is reported separately from fresh
+binding/attestation checks. A file named with `--governance` must exist.
+
+For an existing approved attachment, optionally import the original
+config/state/log and approval evidence, and read back its version. For older receipts lacking complete
 material bindings, run `prepare-input` and `prepare` for that same published
 version; the original verified receipts remain intact. Do not initiate a fresh approval
 round. Legacy `cubesigner-policy reconcile` remains available for verified
@@ -267,19 +341,20 @@ The new key must remain unregistered and unfunded until sealing and verification
 finish this external provisioning before relying on it in production funding.
 Do not use the sealed-upgrade approval sequence for every unsealed setup operation.
 
-After reviewing that history, archive an initial handoff instead:
+To archive optional evidence after reviewing that history, use an initial
+handoff instead:
 
 ```bash
 scrollsdk setup cubesigner-policy handoff --dir . --kind initial-provisioning \
   --config "$GOV_CONFIG" --state "$GOV_STATE" --operations "$GOV_LOG" \
-  --initial-seal-last-reviewed \
-  --session-lifetime "$REVIEWED_SESSION_LIFETIME_SECONDS" --json
+  --initial-seal-last-reviewed --json
 ```
 
 That explicit flag records the operator's reviewed unregistered/unfunded and
 seal-before-registration declaration; it is not an on-chain proof. An existing
-reviewed report can instead be supplied with `--provisioning`. Activation still
-requires fresh sealed object state, exact execution and signed attestation.
+reviewed report can instead be supplied with `--provisioning`. When this
+handoff is present, activation also requires fresh sealed object state, exact
+execution and signed attestation.
 Organization export/history controls and initial chain history remain explicit
 external acceptance checks; a boolean declaration does not independently verify them.
 
@@ -396,8 +471,8 @@ Within the current workflow, completed steps and valid sessions are reused;
 deferred session preparation/upload resumes independently. Never delete state
 or rerun genesis to resume a governance wait.
 
-The build handoff, expected-policy selection, governance handoff and activation
-report have distinct meanings. Handoff outcomes separately show build, published
+The build handoff, expected-policy selection, optional governance handoff and
+activation report have distinct meanings. Handoff outcomes separately show build, published
 version, proposal, per-ID approval state, recorded execution, binding verification,
 governance and live acceptance. Recorded is not verified. Preparation success
 always leaves signer activation pending until the fresh guard succeeds.

@@ -11,7 +11,7 @@ import sinon from 'sinon'
 
 import {bridgeHash, parseBridgeScript} from '../../src/utils/bridge-rotation.js'
 import {importLiveAcceptance} from '../../src/utils/cubesigner-acceptance.js'
-import {validateSignerEnvironment, verifyCubesignerActivation} from '../../src/utils/cubesigner-activation.js'
+import {ACTIVATION_REPORT, resolveRuntimeSessionLifetime, runtimeSessionLifetime, validateSignerEnvironment, verifyCubesignerActivation} from '../../src/utils/cubesigner-activation.js'
 import {GOVERNANCE_CORE_REVISION, GOVERNANCE_INPUT, POLICY_EDIT_SCOPES, verifyRoleAttestation} from '../../src/utils/cubesigner-governance.js'
 import {createGovernanceHandoff} from '../../src/utils/cubesigner-governance-handoff.js'
 import {cubesignerPolicyEnvironment, resolveCubesignerPolicy} from '../../src/utils/cubesigner-policy-receipts.js'
@@ -60,6 +60,15 @@ describe('prepare expected CubeSigner policy and guard activation', () => {
     return `${unsigned}.${sign('sha256', Buffer.from(unsigned), {dsaEncoding: 'ieee-p1363', key: pair.privateKey}).toString('base64url')}`
   }
 
+  const dropHandoff = () => fs.rmSync(path.join(root, GOVERNANCE_INPUT))
+  const setLifetime = (value?: number) => {
+    const file = path.join(root, '.data/doge-config.toml')
+    const config: any = toml.parse(fs.readFileSync(file, 'utf8'))
+    if (value === undefined) delete config.cubesigner.runtimeSessionLifetimeSeconds
+    else config.cubesigner.runtimeSessionLifetimeSeconds = value
+    fs.writeFileSync(file, toml.stringify(config))
+  }
+
   const prepare = () => {write('input.json', input); return reconcileCubesignerPolicy({connect: async () => client, directory: root, input: 'input.json', output: 'prepared-policy', prepareOnly: true})}
   const mounts = [{mountPath: '/app/protocol_context.json', name: 'context', readOnly: true, subPath: 'protocol_context.json'}, {mountPath: '/etc/cubesigner', name: 'session', readOnly: true}, {mountPath: '/app/.sessions', name: 'cache'}]
   const signerManifest = () => yaml.dump({kind: 'Deployment', spec: {replicas: 1, template: {spec: {containers: [{env, name: 'signer', volumeMounts: mounts}], volumes: [{configMap: {name: 'protocol-context-config'}, name: 'context'}, {name: 'session', secret: {secretName: 'cubesigner-signer-session'}}, {emptyDir: {}, name: 'cache'}]}}}})
@@ -89,7 +98,7 @@ describe('prepare expected CubeSigner policy and guard activation', () => {
         protocolContext: {sha256: context.sha256.slice(7)}, schema: 'dogeos/cubesigner-policy-external-build/v1', wasm: {sha256: release.wasm.sha256.slice(7), sizeBytes: 8}}), environment: 'gamma', key, materials: write('materials.json', {bridge: {artifacts: {appExe: {sha256: bridgeProgram.sha256.slice(7)}}, identity: {programCommitmentHash: release.bindings.bridgeProgramCommitment, verificationKeyHash: release.bindings.aggregateVkIdentity}, protocolContextSha256: context.sha256.slice(7)}, schema: 'scrollsdk/proof-materials/v1', schemaVersion: 1, software: {artifacts: {aggregateVerifyingKey: {sha256: vk.sha256.slice(7)}}, identitySource: 'real_identity_probe'}}),
       organization: 'Org#fixture', publicBridge: write('bridge.json', {redeem_script_hex: script}),
       release}
-    const config = {cubesigner: {mode: 'production_verifier_key_policy', roles: [{keys: [{key_id: key.keyId, material_id: key.materialId, public_key_compressed: parsed.tee}], role_id: key.roleId}]}, network: 'mainnet'}
+    const config = {cubesigner: {mode: 'production_verifier_key_policy', roles: [{keys: [{key_id: key.keyId, material_id: key.materialId, public_key_compressed: parsed.tee}], role_id: key.roleId}], runtimeSessionLifetimeSeconds: 3600}, network: 'mainnet'}
     fs.writeFileSync(path.join(root, '.data/doge-config.toml'), toml.stringify(config))
     const council = {allowed_approvers: ['User#council'], allowed_mfa_types: ['Fido'], count: 1, lifetime: 300, num_auth_factors: 1}
     const full = {mfa: council}
@@ -209,6 +218,7 @@ describe('prepare expected CubeSigner policy and guard activation', () => {
     expect(result.activation).equal('verified')
     expect(result.acceptance).equal('not-verified')
     expect(result.installed).equal('not-verified')
+    expect(result.governance?.governance).equal('verified')
     expect(calls).deep.equal(['helm template', 'provider'])
     expect(fs.readFileSync(path.join(root, '.data/doge-config.toml'), 'utf8')).equal(before)
   })
@@ -358,6 +368,114 @@ describe('prepare expected CubeSigner policy and guard activation', () => {
     expect(fs.existsSync(path.join(root, 'invalid-policy'))).equal(false)
   })
 
+  describe('without a governance handoff (Core runbook sections 1, 6 and 12)', () => {
+    it('verifies activation and records governance as not provided', async () => {
+      dropHandoff()
+      const result: any = await activate()
+      expect(result.activation).equal('verified')
+      expect(result.governance.governance).equal('not-provided')
+      expect(result.governance.attachment).equal('readback-verified')
+      expect(JSON.parse(fs.readFileSync(path.join(root, ACTIVATION_REPORT), 'utf8')).governance.governance).equal('not-provided')
+    })
+    it('verifies policy-only without a handoff', async () => {
+      dropHandoff()
+      fs.rmSync(path.join(root, 'secrets'), {recursive: true})
+      const result: any = await activate({kubeContext: undefined, policyOnly: true})
+      expect(result.activation).equal('pending-runtime-session')
+      expect(result.governance.governance).equal('not-provided')
+    })
+    for (const [name, mutate, message] of [
+      ['old attachment', () => {remote.key.policy = [{RequireRoleSession: [key.roleId]}, `${policyId}/v1`]}, 'Attachment pending'],
+      ['remote Wasm drift', () => {remote.policy.rules[0].hash = '0x' + '00'.repeat(32)}, 'Wasm mismatch'],
+      ['missing role restriction', () => {remote.key.policy = [`${policyId}/v2`]}, 'Attachment pending'],
+      ['nested attested policy drift', () => {client.attestation = async () => ({jwt: jwt({...claims(), role_keys: [{key_id: key.keyId, key_info: {...remote.key, policy: []}, role_id: key.roleId}]})})}, 'Attested key policy'],
+      ['extra attested key', () => {client.attestation = async () => ({jwt: jwt({...claims(), role_keys: [...claims().role_keys, {key_id: 'Key#other', key_info: remote.key, role_id: key.roleId}]})})}, 'exactly the selected key'],
+      ['unscoped session', () => {client.sessions = async () => [{created_at: Date.now() / 1000 - 100, exp: Date.now() / 1000 + 300, lifetimes: {auth_lifetime: 300, refresh_lifetime: 86_400}, scopes: ['sign:*'], session_id: 'nonfunctional-test'}]}, 'only the Dogecoin'],
+      ['session longer than the spec lifetime', () => {client.sessions = async () => [{created_at: Date.now() / 1000 - 4000, exp: Date.now() / 1000 + 300, lifetimes: {auth_lifetime: 300, refresh_lifetime: 86_400}, scopes: ['sign:btc:psbt:doge'], session_id: 'nonfunctional-test'}]}, 'exceed'],
+    ] as const) it(`still blocks ${name}`, async () => {
+      dropHandoff()
+      mutate()
+      await rejects(() => activate(), message)
+    })
+    it('still checks delivered Secrets and protocol context', async () => {
+      dropHandoff()
+      await rejects(() => activate({readSecret: () => ({data: {}})}), 'Installed Secret key differs')
+      await rejects(() => activate({readConfigMap: () => ({data: {'protocol_context.json': '{}'}})}), 'Delivered protocol context')
+    })
+    it('fails when an explicitly named handoff is missing', async () => {
+      dropHandoff()
+      await rejects(() => activate({governance: GOVERNANCE_INPUT}), 'ENOENT')
+    })
+    it('still fails a provided but invalid handoff', async () => {
+      handoff.state = {...handoff.state, sha256: `sha256:${'0'.repeat(64)}`}
+      write(GOVERNANCE_INPUT, handoff)
+      await rejects(() => activate(), 'Evidence checksum mismatch')
+    })
+    it('creates the session with the spec lifetime and reuses it', async () => {
+      dropHandoff()
+      remote.key.policy = [{RequireRoleSession: [key.roleId]}, `${policyId}/v1`]
+      const seed = JSON.parse(fs.readFileSync(path.join(root, 'secrets/cubesigner-signer-session.json'), 'utf8'))
+      fs.rmSync(path.join(root, 'secrets/cubesigner-signer-session.json'))
+      const seen: any[] = []
+      const create = async (_role: string, purpose: string, lifetimes: any) => {seen.push({lifetimes, purpose}); return seed}
+      const prepared: any = await prepareRuntimeSession({client, create, directory: root})
+      expect(prepared).include({sessionLifetimeSeconds: 3600, sessionLifetimeSource: 'deployment-spec', status: 'session-prepared'})
+      expect(prepared.instruction).not.include('default')
+      expect((await prepareRuntimeSession({client, create, directory: root})).status).equal('existing-session-reused')
+      expect(seen).length(1)
+      expect(seen[0].lifetimes).deep.equal({auth: 300, grace: 30, refresh: 86_400, session: 3600})
+      expect(seen[0].purpose).match(/^scrollsdk-signer-[\da-f]{20}$/)
+    })
+    it('keeps a legacy handoff lifetime when the prepared deployment does not set one', async () => {
+      setLifetime()
+      remote.key.policy = [{RequireRoleSession: [key.roleId]}, `${policyId}/v1`]
+      const seed = JSON.parse(fs.readFileSync(path.join(root, 'secrets/cubesigner-signer-session.json'), 'utf8'))
+      fs.rmSync(path.join(root, 'secrets/cubesigner-signer-session.json'))
+      let lifetimes: any
+      const create = async (_role: string, _purpose: string, value: any) => {lifetimes = value; return seed}
+      const prepared: any = await prepareRuntimeSession({client, create, directory: root})
+      expect(prepared).include({sessionLifetimeSeconds: 3600, sessionLifetimeSource: 'governance-handoff', status: 'session-prepared'})
+      expect(lifetimes.session).equal(3600)
+    })
+    it('defaults the session lifetime to 30 days', async () => {
+      dropHandoff()
+      setLifetime()
+      const seed = JSON.parse(fs.readFileSync(path.join(root, 'secrets/cubesigner-signer-session.json'), 'utf8'))
+      fs.rmSync(path.join(root, 'secrets/cubesigner-signer-session.json'))
+      let lifetimes: any
+      const create = async (_role: string, _purpose: string, value: any) => {lifetimes = value; return seed}
+      const prepared: any = await prepareRuntimeSession({client, create, directory: root})
+      expect(prepared).include({sessionLifetimeSeconds: 2_592_000, sessionLifetimeSource: 'default', status: 'session-prepared'})
+      expect(prepared.instruction).include('2592000 second default')
+      expect(lifetimes.session).equal(2_592_000)
+    })
+    it('refuses a legacy handoff whose lifetime differs from the spec', async () => {
+      setLifetime(7200)
+      fs.rmSync(path.join(root, 'secrets/cubesigner-signer-session.json'))
+      await rejects(() => prepareRuntimeSession({client, async create() {throw new Error('unexpected mutation')}, directory: root}), 'runtimeSessionLifetimeSeconds')
+      await rejects(() => activate({kubeContext: undefined, policyOnly: true}), 'runtimeSessionLifetimeSeconds')
+      expect(calls).not.include('provider')
+    })
+    it('enforces lifetime bounds', async () => {
+      expect(runtimeSessionLifetime({})).equal(2_592_000)
+      expect(runtimeSessionLifetime({runtimeSessionLifetimeSeconds: 300})).equal(300)
+      expect(runtimeSessionLifetime({runtimeSessionLifetimeSeconds: 3600}, {runtimeSession: {session: 3600}})).equal(3600)
+      expect(runtimeSessionLifetime({runtimeSessionLifetimeSeconds: 3600}, {kind: 'sealed-upgrade'})).equal(3600)
+      expect(runtimeSessionLifetime({runtimeSessionLifetimeSeconds: 7_776_000})).equal(7_776_000)
+      for (const value of [299, 0, -1, 3600.5, '3600', 7_776_001, 25_920_000]) expect(() => runtimeSessionLifetime({runtimeSessionLifetimeSeconds: value})).throw('from 300 to 7776000')
+      expect(() => runtimeSessionLifetime({runtimeSessionLifetimeSeconds: 3600}, {runtimeSession: {session: 7200}})).throw('7200 second session lifetime')
+      // A prepared deployment without the spec field keeps the lifetime its legacy handoff recorded.
+      expect(resolveRuntimeSessionLifetime({}, {runtimeSession: {session: 86_400}})).deep.equal({lifetime: 86_400, source: 'governance-handoff'})
+      expect(resolveRuntimeSessionLifetime({runtimeSessionLifetimeSeconds: 3600})).deep.equal({lifetime: 3600, source: 'deployment-spec'})
+      expect(resolveRuntimeSessionLifetime({})).deep.equal({lifetime: 2_592_000, source: 'default'})
+      expect(() => runtimeSessionLifetime({}, {runtimeSession: {session: 100}})).throw('handoff records a 100 second session lifetime; it must be')
+      dropHandoff()
+      setLifetime(299)
+      fs.rmSync(path.join(root, 'secrets/cubesigner-signer-session.json'))
+      await rejects(() => prepareRuntimeSession({client, async create() {throw new Error('unexpected mutation')}, directory: root}), 'from 300 to 7776000')
+    })
+  })
+
   it('archives a Core mfa snapshot whose request path is percent-encoded as the same exact request', () => {
     fs.writeFileSync(path.join(root, 'gov-log-encoded.jsonl'), JSON.stringify(executed) + '\n')
     fs.writeFileSync(path.join(root, 'core-mfa-encoded.txt'), JSON.stringify({...approval, request: {...request, path: request.path.replaceAll('#', '%23')}}, null, 2) + '\nRESULT: command=mfa applied=0 needs_approval=0 mfa_ids=\n')
@@ -374,7 +492,17 @@ describe('prepare expected CubeSigner policy and guard activation', () => {
     expect(result.outcomes.governance).equal('not-verified')
     expect(result.outcomes.approvals[0].status).equal('threshold-recorded-execution-required')
     expect(createGovernanceHandoff(args).evidence).equal(result.evidence)
-    expect(() => createGovernanceHandoff({...args, sessionLifetime: 7200})).throw('changed')
+    expect(() => createGovernanceHandoff({...args, initialSealLastReviewed: true, kind: 'initial-provisioning'})).throw('changed')
+    expect(() => createGovernanceHandoff({...args, sessionLifetime: 7200})).throw('--session-lifetime 7200 must equal the deployment')
+    const withoutLifetime: Partial<typeof args> = {...args}
+    delete withoutLifetime.sessionLifetime
+    expect(() => createGovernanceHandoff(withoutLifetime as typeof args)).throw('pass --session-lifetime 3600')
+  })
+  it('archives a handoff without a session lifetime; the deployment spec owns it', () => {
+    fs.writeFileSync(path.join(root, 'gov-log-plain.jsonl'), JSON.stringify(executed) + '\n')
+    fs.rmSync(path.join(root, GOVERNANCE_INPUT))
+    createGovernanceHandoff({approval: [], config: 'gov.json', directory: root, kind: 'sealed-upgrade', operations: 'gov-log-plain.jsonl', state: 'gov-state.json'})
+    expect(JSON.parse(fs.readFileSync(path.join(root, GOVERNANCE_INPUT), 'utf8'))).not.have.property('runtimeSession')
   })
   it('imports late real acceptance without rebuilding context or rewriting unrelated values', async () => {
     const before = fs.readFileSync(path.join(root, '.data/protocol_context.json'))

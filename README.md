@@ -95,7 +95,7 @@ bin/run.js --help
 - [核心服务配置（中文）](docs/service-config-runbook.zh.md) — 当前 signer、Bridge、proof 与服务部署流程。
 - [Branch integration decisions](docs/branch-integration.md) — resolutions for the v0.3.0 branch consolidation.
 
-- [CubeSigner preparation and activation](docs/cubesigner-preparation.md) — expected configuration before approval, exact governance handoff, credential deferral and guarded installation.
+- [CubeSigner preparation and activation](docs/cubesigner-preparation.md) — expected configuration before approval, Core runbook responsibilities, optional governance evidence, credential deferral and guarded installation.
 - [Staged spec preparation](docs/spec-preparation.md) — plan plus twelve resumable stages, local genesis, funding handoffs and explicit Secret upload.
 - [Changing a prepared deployment](docs/changing-a-prepared-deployment.md) — day-2 changes: images, chart values, GPU capacity and secret values, without a new plan.
 - [CLI setup order](docs/setup-order.md) — configuration prerequisites, native Reth genesis, `scrollsdk setup bridge-init`, service configuration and deployment handoff. Start here for command order.
@@ -1282,13 +1282,13 @@ _See code: [src/commands/setup/cubesigner-policy/deploy.ts](https://github.com/d
 
 ## `scrollsdk setup cubesigner-policy handoff`
 
-Archive reviewed Core governance config, state, exact operation log and approval snapshots; never approves or executes an attachment
+Optionally archive reviewed Core governance config, state, exact operation log and approval snapshots as evidence; not required for session preparation or activation, and never approves or executes an attachment
 
 ```
 USAGE
   $ scrollsdk setup cubesigner-policy handoff --config <value> --kind initial-provisioning|sealed-upgrade --operations <value>
-    --session-lifetime <value> --state <value> [--approval <value>...] [--dir <value>] [--initial-seal-last-reviewed]
-    [--json] [--provisioning <value>]
+    --state <value> [--approval <value>...] [--dir <value>] [--initial-seal-last-reviewed] [--json] [--provisioning
+    <value>] [--session-lifetime <value>]
 
 FLAGS
   --approval=<value>...         [default: ] JSON captured by the pinned Core mfa command, one per pending operation
@@ -1302,12 +1302,13 @@ FLAGS
   --operations=<value>          (required) Pinned Core governance-log.jsonl; preserve proposal and executed request
                                 records
   --provisioning=<value>        Reviewed seal-last, unregistered/unfunded initial provisioning evidence
-  --session-lifetime=<value>    (required) Reviewed maximum runtime session lifetime, seconds
+  --session-lifetime=<value>    Optional record of the reviewed maximum runtime session lifetime, seconds; must equal
+                                bridge.cubesigner.runtimeSessionLifetimeSeconds (default 2592000)
   --state=<value>               (required) Core governance state JSON
 
 DESCRIPTION
-  Archive reviewed Core governance config, state, exact operation log and approval snapshots; never approves or executes
-  an attachment
+  Optionally archive reviewed Core governance config, state, exact operation log and approval snapshots as evidence; not
+  required for session preparation or activation, and never approves or executes an attachment
 ```
 
 _See code: [src/commands/setup/cubesigner-policy/handoff.ts](https://github.com/dogeos69/scroll-sdk-cli/blob/v0.1.3/src/commands/setup/cubesigner-policy/handoff.ts)_
@@ -1527,7 +1528,7 @@ _See code: [src/commands/setup/cubesigner-policy/resolver.ts](https://github.com
 
 ## `scrollsdk setup cubesigner-policy verify-activation`
 
-Check current rendered signer values, remote attachment, Council evidence and runtime session before installation; read-only provider calls, no Helm mutation
+Check current rendered signer values, remote attachment, optional governance evidence and runtime session before installation; read-only provider calls, no Helm mutation
 
 ```
 USAGE
@@ -1538,7 +1539,8 @@ FLAGS
   --chart=<value>          [default: oci://ghcr.io/dogeos69/scroll-sdk/helm/cubesigner-signer]
   --chart-version=<value>  [default: 0.1.9]
   --dir=<value>            [default: deployment]
-  --governance=<value>     [default: .scrollsdk/inputs/cubesigner-policy/governance.json]
+  --governance=<value>     Optional governance handoff to verify; .scrollsdk/inputs/cubesigner-policy/governance.json is
+                           used when present. Without one, governance is reported not-provided
   --json
   --kube-context=<value>   Cluster context used by the installation target
   --namespace=<value>      [default: default]
@@ -1548,8 +1550,8 @@ FLAGS
   --values=<value>         [default: values/cubesigner-signer-production.yaml]
 
 DESCRIPTION
-  Check current rendered signer values, remote attachment, Council evidence and runtime session before installation;
-  read-only provider calls, no Helm mutation
+  Check current rendered signer values, remote attachment, optional governance evidence and runtime session before
+  installation; read-only provider calls, no Helm mutation
 ```
 
 _See code: [src/commands/setup/cubesigner-policy/verify-activation.ts](https://github.com/dogeos69/scroll-sdk-cli/blob/v0.1.3/src/commands/setup/cubesigner-policy/verify-activation.ts)_

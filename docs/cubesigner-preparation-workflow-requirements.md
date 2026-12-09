@@ -249,7 +249,7 @@ Separate three validation scopes rather than adding a global `skip-validation`:
 - **Preparation:** material consistency, context, release identities and complete
   expected configuration. Attachment/Council state may be pending.
 - **Activation:** preparation checks plus remote immutable version/hash and
-  key/role binding, applicable governance evidence and runtime credential checks.
+  key/role binding, governance evidence when provided, and runtime credential checks.
 - **Acceptance:** installed configuration and real signing/denial evidence.
 
 Existing `receipts.json` remains verified evidence, not a preparation-ready flag.
@@ -340,6 +340,16 @@ below. No new Council-voting command is required in this CLI.
    GET access must not be escalated to owner access just to collect evidence.
    Archived expired attestations are historical evidence, not fresh readiness.
    Report uncovered checks rather than setting a blanket `governanceVerified`.
+   As implemented, the installation gate follows dogeos-core's
+   `docs/runbooks/cubesigner-tee-key-operations.md`: approval, execution and
+   Council verification (sections "1. Approved change" and "12. Council
+   verification (any time)") belong to the governance side. The CLI's governance
+   handoff is therefore optional evidence. Without it, `verify-activation`
+   records governance `not-provided` and still requires the exact attached policy
+   by readback, the immutable version and Wasm hash, a fresh signed role
+   attestation of the key and its policy, the session checks, Secret delivery,
+   workload shape, WP resolver/protocol context and any required live
+   acceptance. A provided handoff must verify.
 6. **Keep receipt meanings distinct.** `deployment/v2` is an operation record;
    `release/v1` and `attachment/v1` are preparation evidence. Do not rename
    `schema` fields to coerce acceptance. Supply a validated adapter/template and
@@ -360,7 +370,9 @@ below. No new Council-voting command is required in this CLI.
    production activation, document a canary/controlled acceptance path; never
    advise disabling the requirement to escape a dependency loop.
 9. **Integrate credentials without conflating them with policy.** Verify session
-   environment/org/role, scope and lifetimes against the selected runbook;
+   environment/org/role, scope and lifetimes against the selected runbook (the
+   maximum session lifetime is the deployment setting
+   `bridge.cubesigner.runtimeSessionLifetimeSeconds`, default 2592000 seconds);
    identify session creation as a provider mutation even if called by `render`.
    Do not share refresh state across independent signer instances. Upload and
    active-cache replacement are separate from policy attachment. The historical

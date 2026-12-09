@@ -670,6 +670,12 @@ export interface BridgeCubesignerConfig {
     name: string
     roleId: string
   }>
+  /**
+   * Reviewed maximum lifetime, in seconds, of the signer's role session created by
+   * `setup cubesigner-policy prepare-session` (Core runbook "6. Sessions").
+   * Integer, at least 300. Default 2592000 (30 days).
+   */
+  runtimeSessionLifetimeSeconds?: number
 }
 
 export interface CubesignerProductionPolicy {

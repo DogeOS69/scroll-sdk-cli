@@ -48,7 +48,7 @@ export async function prepareCubesignerPolicy(root: string, command: (args: stri
       instructions: [
         'This import records operator-declared build provenance and checks local hashes; it does not independently reproduce the build or verify governance.',
         'If the reviewed artifact is already published and attached, preserve those operations and obtain the governed release/attachment receipts; do not publish or attach it again.',
-        'Use setup cubesigner-policy prepare-input and prepare to import the published expected version before approval. Follow docs/cubesigner-preparation.md for the pinned Core handoff; governance is verified at installation.',
+        'Use setup cubesigner-policy prepare-input and prepare to import the published expected version before approval. Follow docs/cubesigner-preparation.md; attachment approval follows the Core TEE key runbook, and activation is verified before installation.',
       ],
       schema: 'scrollsdk/cubesigner-policy-governance-handoff/v1',
       status: 'external-build-imported-governance-unverified',

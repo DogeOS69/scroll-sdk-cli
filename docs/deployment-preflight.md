@@ -28,7 +28,7 @@ identity files are retained when resuming the same deployment directory.
 For a saved staged plan, run `setup signer-session --dir .` after `setup render --dir .` and
 before `setup upload-secrets --dir .` when running from the deployment directory.
 Production mode uses `setup cubesigner-policy prepare-session`, including its
-reviewed lifetimes and interrupted-creation journal. Transport mode reuses valid
+spec-configured lifetime and interrupted-creation journal; no governance handoff is required. Transport mode reuses valid
 local files or calls `cubesigner refresh-session` when both files are absent.
 Completed session steps are skipped on retry. Rendering
 alone no longer creates a remote session. If a provider request failed without a
@@ -261,8 +261,11 @@ read access and Kubernetes access are required; `--session-file` optionally
 selects a private management session file. The gate renders the workload, checks
 remote key/role/policy/session state and compares delivered Secrets and protocol
 context. Non-mainnet `transport_only` must be explicit; production mode requires
-expected material bindings, executed attachment and fresh governance evidence,
-plus the reviewed runtime-session limits. `--policy-only` checks production
+expected material bindings, the executed attachment, a fresh signed role
+attestation and the runtime-session limits from
+`bridge.cubesigner.runtimeSessionLifetimeSeconds`. A governance handoff is
+optional evidence; when present it must verify, otherwise governance is reported
+`not-provided`. `--policy-only` checks production
 policy without runtime delivery, returns pending activation, and cannot authorize
 installation; full activation requires an explicit `--kube-context`. Unknown
 attached policies fail even in transport mode. This command does not create sessions, approve policies, install releases,

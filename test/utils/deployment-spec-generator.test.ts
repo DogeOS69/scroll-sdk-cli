@@ -930,6 +930,13 @@ describe('deployment-spec-generator', () => {
       ]);
     });
 
+    for (const [lifetime, accepted] of [[undefined, true], [300, true], [2_592_000, true], [7_776_000, true], [299, false], [0, false], [3600.5, false], [7_776_001, false], [25_920_000, false]] as const) it(`checks CubeSigner runtime session lifetime ${lifetime}`, () => {
+      const spec = createMinimalSpec();
+      if (lifetime !== undefined) spec.bridge.cubesigner!.runtimeSessionLifetimeSeconds = lifetime;
+      const result = validateDeploymentSpec(spec);
+      expect(result.errors.some(error => error.path === 'bridge.cubesigner.runtimeSessionLifetimeSeconds')).equal(!accepted);
+    });
+
     it('rejects the retired in-cluster attestation signer deployment shape', () => {
       const spec = createMinimalSpec();
       (spec as any).signing = {
@@ -1699,6 +1706,9 @@ describe('deployment-spec-generator', () => {
       expect(output).to.include('[cubesigner.productionPolicy]');
       expect(output).to.include('policyIdentifier = "dogeos_bridge/v1"');
       expect(output).to.include('proofResolverAuthority = "https://proof-policy.example.com"');
+      expect(output).not.to.include('runtimeSessionLifetimeSeconds');
+      spec.bridge.cubesigner.runtimeSessionLifetimeSeconds = 86_400;
+      expect((toml.parse(generateDogeConfigToml(spec)) as any).cubesigner.runtimeSessionLifetimeSeconds).equal(86_400);
     });
 
     it('projects partner public identities without direct signer endpoints', () => {
