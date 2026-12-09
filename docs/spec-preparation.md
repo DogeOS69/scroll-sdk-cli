@@ -1055,6 +1055,21 @@ a local-generation mode. Install the generated private Secrets through the
 existing deployment workflow. After Helm installation, `scroll-monitor` evaluates
 health and updates Instatus continuously. See [status-page configuration](status-page.md).
 
+Automatic publication with Alloy probes requires a heartbeat with Instatus alert IDs.
+The SDK monitor template selects automatic components and Alloy probes but no
+heartbeat, so render projects those components to `observe` while
+`publication.heartbeat.enabled` is not true, and lists them in its changes. To
+publish automatically, set `statusPage.publication.heartbeat` (and the component
+modes) in a `helmValues` overlay for `scroll-monitor-production.yaml`.
+
+`scroll-monitor` refuses to install while the heartbeat or an automatic component
+has no Instatus binding recorded in `statusPage.generated`. Render cannot create
+these bindings. Until they exist, every stage report after render includes a
+`statusPage` entry with the pending bindings and the command to run before
+`make install-scroll-monitor`:
+`scrollsdk monitoring status-page --deployment-dir DIR --apply --create-webhook`.
+A new deployment directory starts without the bindings recorded by an earlier one.
+
 Rendering into a new deployment directory starts from the SDK templates, so values
 edited by hand are not carried over. To keep bindings and deadlines across renders,
 declare them in the spec. A value set here wins over the values file; anything left

@@ -1,4 +1,8 @@
 import {expect} from 'chai'
+import * as yaml from 'js-yaml'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import sinon from 'sinon'
 
 import type {PreparationState} from '../../src/utils/preparation-plan.js'
@@ -60,5 +64,32 @@ describe('preparation stage command reporting', () => {
     expect(report.nextCommand).equal('scrollsdk setup signer-session')
     expect(report.deferred).deep.equal(['cubesigner-session', 'cubesigner-secret-upload'])
     expect(report.activation.status).equal('pending')
+  })
+
+  it('names the status-page apply step while scroll-monitor still lacks its Instatus bindings', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'stage-status-page-'))
+    try {
+      fs.mkdirSync(path.join(directory, 'values'))
+      const statusPage = {enabled: true, generated: {environment: 'devnet', version: 3}, instatus: {componentIds: {withdrawals: 'component-1'}, pageId: 'page-1'},
+        publication: {components: {sequencing: {mode: 'observe'}, withdrawals: {mode: 'automatic'}}, heartbeat: {enabled: true}}}
+      const write = () => fs.writeFileSync(path.join(directory, 'values/scroll-monitor-production.yaml'), yaml.dump({statusPage}))
+      write()
+      const state: PreparationState = {files: {}, planId: 'test-plan', status: 'prepared', steps: {'render-final': 'completed'}}
+      const output = new JsonOutputContext('setup upload-secrets', false)
+      const info = sinon.stub(output, 'info')
+      const success = sinon.stub(output, 'success')
+      reportPreparationStage(output, 'upload-secrets', directory, state)
+      const report = success.firstCall.args[0] as {statusPage: {nextCommand: string; pending: string[]}}
+      expect(report.statusPage.pending).to.deep.equal(['heartbeat', 'withdrawals'])
+      expect(report.statusPage.nextCommand).to.equal(`scrollsdk monitoring status-page --deployment-dir '${directory}' --apply --create-webhook`)
+      expect(info.args.flat().join('\n')).to.include(`Before make install-scroll-monitor, record the Instatus bindings for heartbeat, withdrawals: ${report.statusPage.nextCommand}`)
+
+      Object.assign(statusPage.generated, {componentBindings: {withdrawals: {componentId: 'component-1', pageId: 'page-1'}}, heartbeatBoundPageId: 'page-1'})
+      write()
+      reportPreparationStage(output, 'upload-secrets', directory, state)
+      expect(success.secondCall.args[0]).to.have.property('statusPage', undefined)
+    } finally {
+      fs.rmSync(directory, {force: true, recursive: true})
+    }
   })
 })
