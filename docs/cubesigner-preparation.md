@@ -199,6 +199,13 @@ lifetime from `bridge.cubesigner.runtimeSessionLifetimeSeconds`. Session creatio
 is a provider mutation. It does not change key policy, vote, upload the seed or
 restart pods.
 
+To replace the session before it expires, run `scrollsdk cubesigner
+refresh-session` from the deployment directory. It creates the replacement with
+the same scope and lifetimes, overwrites the local seed, and reports the previous
+session ID. The previous session stays valid until you revoke it. Follow the
+rotation steps in [staged preparation](spec-preparation.md): upload, replace the
+signer's active session file, activate, then revoke the previous session.
+
 If an older governance handoff exists at
 `.scrollsdk/inputs/cubesigner-policy/governance.json`, it is not required but is
 still checked: its config and state must bind this organization, environment,

@@ -16,7 +16,7 @@ import {GOVERNANCE_CORE_REVISION, GOVERNANCE_INPUT, POLICY_EDIT_SCOPES, verifyRo
 import {createGovernanceHandoff} from '../../src/utils/cubesigner-governance-handoff.js'
 import {cubesignerPolicyEnvironment, resolveCubesignerPolicy} from '../../src/utils/cubesigner-policy-receipts.js'
 import {reconcileCubesignerPolicy} from '../../src/utils/cubesigner-policy-reconcile.js'
-import {prepareRuntimeSession} from '../../src/utils/cubesigner-session-preparation.js'
+import {prepareRuntimeSession, rotateRuntimeSession} from '../../src/utils/cubesigner-session-preparation.js'
 import {importPreparationPolicyReceipts} from '../../src/utils/preparation-policy-receipts.js'
 import {proofFileHash} from '../../src/utils/proof-software-release.js'
 import {generateValuesFiles} from '../../src/utils/values-generator.js'
@@ -449,6 +449,56 @@ describe('prepare expected CubeSigner policy and guard activation', () => {
       expect(prepared.instruction).include('2592000 second default')
       expect(lifetimes.session).equal(2_592_000)
     })
+    describe('session rotation (Core runbook section 6, Rotate)', () => {
+      const rotation = (lifetime: number, scopes = ['sign:btc:psbt:doge']) => {
+        const seedFile = path.join(root, 'secrets/cubesigner-signer-session.json')
+        const seed = JSON.parse(fs.readFileSync(seedFile, 'utf8'))
+        const replacement = {...seed, session_info: {...seed.session_info, session_id: 'replacement'}}
+        const now = Date.now() / 1000
+        client.sessions = async () => [
+          {created_at: now - 100, exp: now + 300, lifetimes: {auth_lifetime: 300, refresh_lifetime: 86_400}, scopes: ['sign:btc:psbt:doge'], session_id: 'nonfunctional-test'},
+          {created_at: now, exp: now + lifetime, lifetimes: {auth_lifetime: 300, refresh_lifetime: 86_400}, scopes, session_id: 'replacement'},
+        ]
+        const seen: any[] = []
+        const create = async (role: string, purpose: string, lifetimes: any) => {seen.push({lifetimes, purpose, role}); return replacement}
+        return {create, seedFile, seen}
+      }
+
+      it('creates a replacement that activation accepts and names the previous session', async () => {
+        dropHandoff()
+        const {create, seedFile, seen} = rotation(3600)
+        const result: any = await rotateRuntimeSession({client, create, directory: root})
+        expect(seen).length(1)
+        expect(seen[0].role).equal(key.roleId)
+        expect(seen[0].purpose).match(/^scrollsdk-signer-[\da-f]{20}$/)
+        expect(seen[0].lifetimes).deep.equal({auth: 300, grace: 30, refresh: 86_400, session: 3600})
+        expect(result).include({previousSessionId: 'nonfunctional-test', sessionId: 'replacement', sessionLifetimeSource: 'deployment-spec', status: 'session-rotated'})
+        expect(result.scope).deep.equal(['sign:btc:psbt:doge'])
+        expect(result.lifetimes).deep.equal({auth: 300, refresh: 86_400, session: 3600})
+        expect(result.otherSessionIds).deep.equal(['nonfunctional-test'])
+        expect(JSON.stringify(result)).not.include('NONFUNCTIONAL_TEST')
+        expect(JSON.parse(fs.readFileSync(seedFile, 'utf8')).session_info.session_id).equal('replacement')
+        expect((await activate()).activation).equal('verified')
+      })
+
+      it('uses the 30-day default for a transport-mode deployment without a policy selection', async () => {
+        dropHandoff()
+        const file = path.join(root, '.data/doge-config.toml')
+        const config: any = toml.parse(fs.readFileSync(file, 'utf8'))
+        fs.writeFileSync(file, toml.stringify({cubesigner: {mode: 'transport_only', roles: config.cubesigner.roles}, network: 'testnet'}))
+        const {create, seen} = rotation(2_592_000)
+        const result: any = await rotateRuntimeSession({client, create, directory: root})
+        expect(seen[0].lifetimes).deep.equal({auth: 300, grace: 30, refresh: 86_400, session: 2_592_000})
+        expect(result).include({sessionLifetimeSource: 'default', status: 'session-rotated'})
+      })
+
+      it('refuses a replacement the provider created with a wider scope', async () => {
+        dropHandoff()
+        const {create} = rotation(3600, ['sign:*'])
+        await rejects(() => rotateRuntimeSession({client, create, directory: root}), 'only the Dogecoin')
+      })
+    })
+
     it('refuses a legacy handoff whose lifetime differs from the spec', async () => {
       setLifetime(7200)
       fs.rmSync(path.join(root, 'secrets/cubesigner-signer-session.json'))

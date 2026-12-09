@@ -1,30 +1,27 @@
+import { CubeSignerClient } from '@cubist-labs/cubesigner-sdk'
+import { JsonFileSessionManager } from '@cubist-labs/cubesigner-sdk-fs-storage'
 import { input } from '@inquirer/prompts'
 import { Command, Flags } from '@oclif/core'
 import chalk from 'chalk'
-import { exec, execFile, spawn } from 'node:child_process'
-import * as fs from 'node:fs'
+import { exec, spawn } from 'node:child_process'
+import os from 'node:os'
+import path from 'node:path'
 import { promisify } from 'node:util'
 
-import type { DogeConfig } from '../../types/doge-config.js'
-
+import { connectActivationClient } from '../../utils/cubesigner-activation-client.js'
+import { PolicyValidationError } from '../../utils/cubesigner-governance.js'
+import { rotateRuntimeSession } from '../../utils/cubesigner-session-preparation.js'
 import { loadDogeConfigWithSelection } from '../../utils/doge-config.js'
 import { JsonOutputContext } from '../../utils/json-output.js'
 const execAsync = promisify(exec)
-const execFileAsync = promisify(execFile)
-
-const CUBESIGNER_SESSION_LIFETIME_SECONDS = 365 * 24 * 60 * 60
-const CUBESIGNER_AUTH_LIFETIME_SECONDS = 2 * 60 * 60
-const CUBESIGNER_REFRESH_LIFETIME_SECONDS = 7 * 24 * 60 * 60
-const CUBESIGNER_GRACE_LIFETIME_SECONDS = 30
 
 export default class SetupCubesignerRefresh extends Command {
     static override description = [
         'Create a replacement CubeSigner signer session and write its local Secret inputs',
         '',
-        'Generated signer sessions use fixed service lifetimes:',
-        `session-lifetime=${CUBESIGNER_SESSION_LIFETIME_SECONDS}s (365 days), auth-lifetime=${CUBESIGNER_AUTH_LIFETIME_SECONDS}s (2 hours), refresh-lifetime=${CUBESIGNER_REFRESH_LIFETIME_SECONDS}s (7 days), and grace-lifetime=${CUBESIGNER_GRACE_LIFETIME_SECONDS}s.`,
+        'The session follows the Core runbook section "6. Sessions": scope sign:btc:psbt:doge, auth lifetime 300 s, refresh lifetime 86400 s, grace 30 s, and the session lifetime from bridge.cubesigner.runtimeSessionLifetimeSeconds (30 days by default). setup verify-activation accepts it in both CubeSigner modes.',
         '',
-        'This command writes local files under ./secrets. Push the refreshed secrets with setup push-secrets --cubesigner-only, then restart CubeSigner signer pods after clearing /app/.sessions/main_cs_session.json so the new Secret seed is copied into the active session cache.',
+        'This command writes local files under ./secrets. Push the refreshed secrets with setup push-secrets --cubesigner-only, then restart CubeSigner signer pods after clearing /app/.sessions/main_cs_session.json so the new Secret seed is copied into the active session cache. The previous session stays valid: revoke it once the signer is ready and signing with the new one.',
     ].join('\n')
 
     static override examples = [
@@ -61,9 +58,12 @@ export default class SetupCubesignerRefresh extends Command {
             description: 'CubeSigner organization ID (for non-interactive login if not already logged in)',
             required: false,
         }),
+        'session-file': Flags.string({
+            description: 'Management session file (default: CUBESIGNER_MANAGEMENT_TOKEN_FILE or the cs CLI management session)',
+            required: false,
+        }),
     }
 
-    private dogeConfig: DogeConfig = {} as DogeConfig
     private dogeConfigFile: string = ''
     private jsonCtx!: JsonOutputContext
     private jsonMode: boolean = false
@@ -88,12 +88,11 @@ export default class SetupCubesignerRefresh extends Command {
         }
 
         // Use the new common function to load config
-        const { config, configPath } = await loadDogeConfigWithSelection(
+        const { configPath } = await loadDogeConfigWithSelection(
             flags['doge-config'],
             'scrollsdk setup doge-config'
         )
 
-        this.dogeConfig = config
         this.dogeConfigFile = configPath
         this.jsonCtx.info(`Using Dogecoin config file: ${configPath}`)
 
@@ -141,6 +140,7 @@ export default class SetupCubesignerRefresh extends Command {
         'email'?: string
         'environment': string
         'org-id'?: string
+        'session-file'?: string
     }) {
         this.jsonCtx.info(`Current working directory: ${process.cwd()}`)
 
@@ -238,94 +238,35 @@ export default class SetupCubesignerRefresh extends Command {
             this.jsonCtx.info('Login successful')
         }
 
-        // Read roles from DogeConfig instead of calling API
+        const sessionFile = flags['session-file'] ?? process.env.CUBESIGNER_MANAGEMENT_TOKEN_FILE ?? path.join(os.homedir(), '.config/cubesigner/management-session.json')
         try {
-            if (!this.dogeConfig.cubesigner || !this.dogeConfig.cubesigner.roles || this.dogeConfig.cubesigner.roles.length === 0) {
-                this.jsonCtx.error(
-                    'E602_NO_ROLES_FOUND',
-                    'No CubeSigner identity found in config. For a new deployment, set bridge.cubesigner.identity.roleId in the spec before setup plan and setup genesis. For an existing deployment, restore its prepared identity configuration before refreshing the session.',
-                    'CONFIGURATION',
-                    true
-                )
-                // jsonCtx.error throws, so this is unreachable
-            }
-
-            const {roles} = this.dogeConfig.cubesigner
-            if (roles.length !== 1) {
-                this.jsonCtx.error(
-                    'E601_INVALID_VALUE',
-                    `CubeSigner supports exactly one TEE role; found ${roles.length}`,
-                    'CONFIGURATION',
-                    true,
-                    {rolesCount: roles.length}
-                )
-            }
-
-            this.jsonCtx.info('Found the CubeSigner TEE role, creating the singleton session files...')
-            this.jsonCtx.info(
-                `Using CubeSigner lifetimes: session=${CUBESIGNER_SESSION_LIFETIME_SECONDS}s, auth=${CUBESIGNER_AUTH_LIFETIME_SECONDS}s, refresh=${CUBESIGNER_REFRESH_LIFETIME_SECONDS}s, grace=${CUBESIGNER_GRACE_LIFETIME_SECONDS}s`
-            )
-
-            const sessionFiles: string[] = []
-            const envFiles: string[] = []
-            fs.mkdirSync('./secrets', { recursive: true })
-
-            const role = roles[0]
-            const sessionFile = './secrets/cubesigner-signer-session.json'
-            const tmpSessionFile = `${sessionFile}.tmp`
-            const sessionCreateArgs = [
-                'session',
-                'create',
-                `--role-id=${role.role_id}`,
-                `--session-lifetime=${CUBESIGNER_SESSION_LIFETIME_SECONDS}`,
-                `--auth-lifetime=${CUBESIGNER_AUTH_LIFETIME_SECONDS}`,
-                `--refresh-lifetime=${CUBESIGNER_REFRESH_LIFETIME_SECONDS}`,
-                `--grace-lifetime=${CUBESIGNER_GRACE_LIFETIME_SECONDS}`,
-                '--output',
-                'json',
-            ]
-            this.jsonCtx.info(`Executing: cs ${sessionCreateArgs.join(' ')}`)
-            const { stdout } = await execFileAsync('cs', sessionCreateArgs, { cwd: process.cwd() })
-            fs.writeFileSync(tmpSessionFile, stdout, { mode: 0o600 })
-            fs.renameSync(tmpSessionFile, sessionFile)
-            sessionFiles.push(sessionFile)
-
-            const secret = `DOGEOS_CUBESIGNER_SIGNER_CS_KEY_ID="${role.keys[0].key_id}"\n`
-            const envFile = './secrets/cubesigner-signer.env'
-            fs.writeFileSync(envFile, secret)
-            this.jsonCtx.info(`write ${envFile} success`)
-            envFiles.push(envFile)
-
-            this.jsonCtx.info('Successfully refreshed the CubeSigner session')
-            this.jsonCtx.info('Run setup push-secrets --cubesigner-only and restart CubeSigner signer pods after clearing their active session cache.')
-
-            // JSON success output
-            this.jsonCtx.success({
-                envFiles,
-                lifetimes: {
-                    authLifetimeSeconds: CUBESIGNER_AUTH_LIFETIME_SECONDS,
-                    graceLifetimeSeconds: CUBESIGNER_GRACE_LIFETIME_SECONDS,
-                    refreshLifetimeSeconds: CUBESIGNER_REFRESH_LIFETIME_SECONDS,
-                    sessionLifetimeSeconds: CUBESIGNER_SESSION_LIFETIME_SECONDS,
+            const client = await connectActivationClient(sessionFile)
+            const result = await rotateRuntimeSession({
+                client,
+                configFile: this.dogeConfigFile,
+                async create(role, purpose, lifetimes) {
+                    const management = await CubeSignerClient.create(new JsonFileSessionManager(sessionFile))
+                    return management.apiClient.sessionCreateForRole(role, purpose, ['sign:btc:psbt:doge'], lifetimes)
                 },
+                directory: process.cwd(),
+            })
+            this.jsonCtx.info(`Created session ${result.sessionId} for ${result.roleId}, scope ${result.scope.join(',')}, expires ${result.expiresAt}`)
+            const revoke = result.previousSessionId ? [`After the signer is ready and signing, revoke the previous session: cs session revoke --session-id ${result.previousSessionId}`] : []
+            this.jsonCtx.success({
+                ...result,
+                envFiles: ['./secrets/cubesigner-signer.env'],
                 nextSteps: [
                     'Run setup push-secrets --cubesigner-only',
                     'Clear /app/.sessions/main_cs_session.json in the cubesigner-signer pod',
                     'Restart the cubesigner-signer pod so the refreshed Secret seed is copied into the active session cache',
+                    ...revoke,
                 ],
-                roles: roles.map((r, i) => ({
-                    index: i,
-                    keyId: r.keys[0]?.key_id,
-                    name: r.name,
-                    role_id: r.role_id
-                })),
-                rolesCount: roles.length,
-                sessionFiles
+                sessionFiles: ['./secrets/cubesigner-signer-session.json'],
             })
         } catch (error) {
             this.jsonCtx.error(
                 'E900_SESSION_REFRESH_FAILED',
-                `Session refresh failed: ${error}`,
+                `Session refresh failed: ${error instanceof PolicyValidationError ? error.message : String(error)}`,
                 'INTERNAL',
                 false,
                 { error: String(error) }

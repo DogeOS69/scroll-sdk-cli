@@ -284,15 +284,18 @@ preserve the latest private session cache before replacing or deleting its PVC.
 Treat startup `sessionKeys` authentication as a separate acceptance check;
 rerunning `signer-session` skips a completed step.
 
-When a replacement session is required in non-mainnet transport mode, create an
-instance session with `cubesigner refresh-session -N --doge-config .data/doge-config.toml`,
-then upload only its Secrets with `setup push-secrets --cubesigner-only -N` using
-the deployment's saved destination. Stop that signer before privately archiving
+When a replacement session is required, in either mode, create an instance
+session with `cubesigner refresh-session -N --doge-config .data/doge-config.toml`.
+It follows the Core runbook's section "6. Sessions": scope `sign:btc:psbt:doge`,
+auth lifetime 300 s, refresh lifetime 86400 s, and the session lifetime in
+`bridge.cubesigner.runtimeSessionLifetimeSeconds` (30 days by default). Then upload
+only its Secrets with `setup push-secrets --cubesigner-only -N` using the
+deployment's saved destination. Stop that signer before privately archiving
 `/app/.sessions/main_cs_session.json`, wait for the replacement Secret to
 synchronize, rerun activation, and restart the signer. Verify startup and readiness
 before completing recovery. Preserve private backups and other instances' sessions.
-For production recovery, follow the scope and lifetimes of the Core runbook's
-section "6. Sessions" and the lifetime in `bridge.cubesigner.runtimeSessionLifetimeSeconds`.
+The command reports the previous session ID; revoke that session once the signer
+is ready and signing with the replacement.
 Use `signer-session --defer-cubesigner` and `upload-secrets --defer-cubesigner` to proceed
 with unrelated services. Deferred steps are recorded as deferred, never completed.
 Rerun signer-session and upload without the flag to finish only those steps.
@@ -1711,7 +1714,7 @@ operations have separate entrypoints:
 
 | Operation | Command |
 | --- | --- |
-| Replace a transport-mode signer session | `scrollsdk cubesigner refresh-session` |
+| Replace a signer session | `scrollsdk cubesigner refresh-session` |
 | Export an external RPC node package | `scrollsdk rpc export` |
 | Generate status-page configuration | `scrollsdk setup render` |
 | Initialize or maintain Instatus bindings | `scrollsdk monitoring status-page --plan / --apply` |
