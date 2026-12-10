@@ -35,7 +35,7 @@ function price(value: unknown, label: string): void {
 }
 
 function validatePool(value: unknown, label: string, document: CapacityDocument): CapacityPool {
-  const pool = mapping(value, label, ['fleet', 'gpu', 'instanceTypes', 'maxPricePerHourUsd', 'minReliability', 'provider', 'regions'], ['fleet', 'gpu', 'maxPricePerHourUsd', 'provider', 'regions']) as unknown as CapacityPool
+  const pool = mapping(value, label, ['additionalGpus', 'fleet', 'gpu', 'instanceTypes', 'maxPricePerHourUsd', 'minReliability', 'provider', 'regions'], ['fleet', 'gpu', 'maxPricePerHourUsd', 'provider', 'regions']) as unknown as CapacityPool
   if (!CAPACITY_PROVIDERS.includes(pool.provider)) throw new Error(`${label}.provider must be aws, gcp or vastai`)
   if (!Array.isArray(pool.regions) || pool.regions.length === 0 || pool.regions.some(region => typeof region !== 'string')) throw new Error(`${label}.regions must list at least one region`)
   if (!document.providers[pool.provider]) throw new Error(`${label}.provider ${pool.provider} is not configured under providers`)
@@ -116,8 +116,9 @@ export function writeCapacityDocument(root: string, document: CapacityDocument):
 export function capacityManagerFromDocument(document: CapacityDocument, base: CapacityManagerConfig): CapacityManagerConfig {
   const {fallback, primary, resources, scaling} = document
   return {
+    ...(primary.additionalGpus ? {additionalGpus: primary.additionalGpus} : {}),
     ...(base.connection ? {connection: base.connection} : {}),
-    ...(fallback ? {fallback: {fleet: fallback.fleet, gpu: fallback.gpu, ...(fallback.instanceTypes ? {instanceTypes: fallback.instanceTypes} : {}), maxPricePerHourUsd: fallback.maxPricePerHourUsd, ...(fallback.minReliability === undefined ? {} : {minReliability: fallback.minReliability}), provider: fallback.provider, regions: fallback.regions}} : {}),
+    ...(fallback ? {fallback: {...(fallback.additionalGpus ? {additionalGpus: fallback.additionalGpus} : {}), fleet: fallback.fleet, gpu: fallback.gpu, ...(fallback.instanceTypes ? {instanceTypes: fallback.instanceTypes} : {}), maxPricePerHourUsd: fallback.maxPricePerHourUsd, ...(fallback.minReliability === undefined ? {} : {minReliability: fallback.minReliability}), provider: fallback.provider, regions: fallback.regions}} : {}),
     fleet: {action: base.fleet?.action ?? 'create', cpus: resources?.cpus, diskSizeGiB: resources?.diskGiB, idleDurationSeconds: resources?.idleSeconds, memoryGiB: resources?.memoryGiB},
     fleets: [primary.fleet],
     gpu: primary.gpu,

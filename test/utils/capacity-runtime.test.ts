@@ -171,6 +171,17 @@ describe('capacity.yaml creation and render', function () {
     expect(values('capacity-manager').initialization.fleetAction).to.equal('create')
   })
 
+  it('renders additional fleet GPUs and reads them back from the deployed fleet', async () => {
+    createDocument(root)
+    editDocument(document => {document.primary.additionalGpus = ['RTX4090']})
+    await render()
+    const manager = values('capacity-manager')
+    expect(manager.initialization.fleets[0].resources.gpu.name).to.deep.equal(['RTX3090', 'RTX4090'])
+    expect((toml.parse(manager.manager.policy) as any).pool).to.not.have.property('gpu_class')
+    fs.rmSync(path.join(root, CAPACITY_DOCUMENT))
+    expect(createDocument(root).document.primary).to.deep.include({additionalGpus: ['RTX4090'], gpu: 'RTX3090'})
+  })
+
   it('refuses a directory that is not a prepared deployment, such as running from inside it', () => {
     const output = {addWarning() {}, logSuccess() {}, success() {}} as any
     expect(() => startCapacityDocument(path.join(root, 'deployment'), output)).to.throw('is not a prepared deployment directory')

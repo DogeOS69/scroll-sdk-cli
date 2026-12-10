@@ -397,6 +397,37 @@ describe('Core capacity manager', () => {
     expect(() => buildCapacityManagerValues(input.spec, input.worker, input.publication, input.imageCheck)).to.throw('GPU/image')
   })
 
+  it('lets a fleet accept additional GPUs without naming a policy gpu_class', () => {
+    const input = fixture()
+    Object.assign(input.spec.capacityManager!, {additionalGpus: ['L40S'], instanceTypes: ['g6.4xlarge', 'g6e.4xlarge'], maxHourlyCostUsd: 6.2, maxPricePerHourUsd: 3.1})
+    const values = buildCapacityManagerValues(input.spec, input.worker, input.publication, input.imageCheck)
+    const {pool} = toml.parse(values.manager.policy) as any
+    expect(pool).to.not.have.property('gpu_class')
+    expect(pool).to.include({hourly_cost_usd_per_worker: 3.1, vram_gib: 22})
+    const [fleet] = capacityManagerFleets(input.spec).configurations
+    expect(fleet.resources.gpu.name).to.deep.equal(['L4', 'L40S'])
+    // A mixed list keeps the smaller host memory default, so L4 instances still match.
+    expect(fleet.resources.memory).to.equal('64GB..')
+    expect(fleet.instance_types).to.deep.equal(['g6.4xlarge', 'g6e.4xlarge'])
+
+    input.spec.capacityManager!.fallback = {additionalGpus: ['RTX4090'], fleet: 'vast-3090', gpu: 'RTX3090', maxPricePerHourUsd: 0.8, provider: 'vastai', regions: ['us-texas']}
+    input.spec.preparation!.dstack = {mode: 'external'}
+    input.imageCheck.cudaArchitectures = ['89']
+    expect(() => buildCapacityManagerValues(input.spec, input.worker, input.publication, input.imageCheck)).to.throw('GPU/image')
+    input.imageCheck.cudaArchitectures = ['86', '89']
+    const fallbackFleet = capacityManagerFleets(input.spec).configurations[1]
+    expect(fallbackFleet.resources.gpu.name).to.deep.equal(['RTX3090', 'RTX4090'])
+    expect(toml.parse(buildCapacityManagerValues(input.spec, input.worker, input.publication, input.imageCheck).manager.policy) as any).to.have.nested.property('pool.vram_gib', 22)
+
+    for (const additionalGpus of [['L4'], ['L40S', 'L40S'], ['H100']]) {
+      expect(() => resolveCapacityManager({...input.spec, capacityManager: {...input.spec.capacityManager!, additionalGpus} as any})).to.throw('capacityManager.additionalGpus must list distinct supported GPUs')
+    }
+
+    expect(() => resolveCapacityManager({...input.spec, capacityManager: {...input.spec.capacityManager!, fallback: {...input.spec.capacityManager!.fallback!, additionalGpus: ['RTX3090']}}})).to.throw('capacityManager.fallback.additionalGpus')
+    const fromDocument = capacityManagerFromDocument({apiVersion: 'scrollsdk.dogeos/capacity/v1', primary: {additionalGpus: ['L40S'], fleet: 'aws-l4', gpu: 'L4', maxPricePerHourUsd: 3.1, provider: 'aws', regions: ['us-east-1']}, project: 'isolated-aws', providers: {aws: {vpcIds: {'us-east-1': 'vpc-1'}}}}, input.spec.capacityManager!)
+    expect(fromDocument.additionalGpus).to.deep.equal(['L40S'])
+  })
+
   it('binds AWS A10G fleets to sm86 workers without weakening the image check', () => {
     const input = fixture()
     Object.assign(input.spec.capacityManager!, {gpu: 'A10G', instanceTypes: ['g5.4xlarge']})

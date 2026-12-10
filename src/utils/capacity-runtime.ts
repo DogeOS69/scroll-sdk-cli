@@ -346,8 +346,14 @@ export function createCapacityDocument(rootInput: string): {document: CapacityDo
   const initial = (values.initialization?.fleets ?? []).find((fleet: any) => fleet.name === (dstack.fleets?.[0] ?? config.fleets[0]))
   // The deployed policy names the primary provider; the intent may predate a change.
   const primaryProvider = (policy.pool?.provider ?? config.provider) as CapacityPool['provider']
+  // Without a policy gpu_class, the initialized fleet's GPU list selects the GPU.
+  const fleetGpus: Array<CapacityPool['gpu']> | undefined = Array.isArray(initial?.resources?.gpu?.name) && initial.resources.gpu.name.length > 0 ? initial.resources.gpu.name : undefined
+  const primaryGpu = (policy.pool?.gpu_class ?? fleetGpus?.[0] ?? config.gpu) as CapacityPool['gpu']
+  // A deployed gpu_class is the only GPU Core requests, whatever the fleet accepts.
+  const additionalGpus = policy.pool?.gpu_class ? [] : fleetGpus?.filter(gpu => gpu !== primaryGpu) ?? config.additionalGpus
   const primary: CapacityPool = {
-    fleet: dstack.fleets?.[0] ?? config.fleets[0], gpu: (policy.pool?.gpu_class ?? config.gpu) as CapacityPool['gpu'],
+    ...(additionalGpus.length > 0 ? {additionalGpus} : {}),
+    fleet: dstack.fleets?.[0] ?? config.fleets[0], gpu: primaryGpu,
     ...((dstack.instanceTypes ?? config.instanceTypes).length > 0 ? {instanceTypes: dstack.instanceTypes ?? config.instanceTypes} : {}),
     maxPricePerHourUsd: dstack.maxPricePerHourUsd ?? config.maxPricePerHourUsd,
     ...(primaryProvider === 'vastai' ? {minReliability: config.minReliability} : {}),
@@ -356,6 +362,7 @@ export function createCapacityDocument(rootInput: string): {document: CapacityDo
   if ((dstack.fleets ?? config.fleets).length > 1) warnings.push(`Only the first primary fleet (${primary.fleet}) is in capacity.yaml; capacity manages one primary fleet`)
   const fallbackName = dstack.fallbackFleet === undefined ? config.fallback?.fleet : dstack.fallbackFleet || undefined
   const fallback: CapacityPool | undefined = fallbackName && config.fallback ? {
+    ...(config.fallback.additionalGpus?.length ? {additionalGpus: config.fallback.additionalGpus} : {}),
     fleet: fallbackName, gpu: config.fallback.gpu, ...(config.fallback.instanceTypes?.length ? {instanceTypes: config.fallback.instanceTypes} : {}),
     maxPricePerHourUsd: config.fallback.maxPricePerHourUsd, ...(config.fallback.provider === 'vastai' ? {minReliability: config.fallback.minReliability ?? config.minReliability} : {}),
     provider: config.fallback.provider, regions: config.fallback.regions,
