@@ -4,6 +4,8 @@ export const CAPACITY_API_VERSION = 'scrollsdk.dogeos/capacity/v1'
 
 /** One dstack fleet and the selectors the manager uses for it. */
 export interface CapacityPool {
+  /** More GPU types this fleet accepts besides `gpu`; dstack takes the cheapest matching offer. */
+  additionalGpus?: Array<CapacityManagerConfig['gpu']>
   fleet: string
   gpu: CapacityManagerConfig['gpu']
   instanceTypes?: string[]

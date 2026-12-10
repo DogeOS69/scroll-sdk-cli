@@ -171,6 +171,39 @@ describe('capacity.yaml creation and render', function () {
     expect(values('capacity-manager').initialization.fleetAction).to.equal('create')
   })
 
+  it('renders additional fleet GPUs and reads them back from the deployed fleet', async () => {
+    createDocument(root)
+    editDocument(document => {document.primary.additionalGpus = ['RTX4090']})
+    await render()
+    const manager = values('capacity-manager')
+    expect(manager.initialization.fleets[0].resources.gpu.name).to.deep.equal(['RTX3090', 'RTX4090'])
+    expect((toml.parse(manager.manager.policy) as any).pool).to.not.have.property('gpu_class')
+    fs.rmSync(path.join(root, CAPACITY_DOCUMENT))
+    expect(createDocument(root).document.primary).to.deep.include({additionalGpus: ['RTX4090'], gpu: 'RTX3090'})
+  })
+
+  it('reads the fallback GPU list back from the deployed fallback fleet', async () => {
+    createDocument(root)
+    addAwsPrimary()
+    editDocument(document => {document.fallback.additionalGpus = ['RTX4090']})
+    allowAws()
+    await render()
+    expect(values('capacity-manager').initialization.fleets[1].resources.gpu.name).to.deep.equal(['RTX3090', 'RTX4090'])
+    // An intent whose fallback predates the added GPU.
+    const intentFile = path.join(root, '.scrollsdk/intent.json')
+    const intent = capacitySpec(root)
+    delete intent.capacityManager!.fallback!.additionalGpus
+    fs.writeFileSync(intentFile, JSON.stringify(intent))
+    // The deployed fallback fleet was edited by hand: a repeated GPU and a higher price ceiling.
+    const valuesFile = path.join(root, 'values/capacity-manager-production.yaml')
+    const deployed = yaml.load(fs.readFileSync(valuesFile, 'utf8')) as any
+    Object.assign(deployed.initialization.fleets[1], {max_price: 0.9})
+    deployed.initialization.fleets[1].resources.gpu.name = ['RTX3090', 'RTX4090', 'RTX3090']
+    fs.writeFileSync(valuesFile, yaml.dump(deployed))
+    fs.rmSync(path.join(root, CAPACITY_DOCUMENT))
+    expect(createDocument(root).document.fallback).to.deep.include({additionalGpus: ['RTX4090'], gpu: 'RTX3090', maxPricePerHourUsd: 0.9})
+  })
+
   it('refuses a directory that is not a prepared deployment, such as running from inside it', () => {
     const output = {addWarning() {}, logSuccess() {}, success() {}} as any
     expect(() => startCapacityDocument(path.join(root, 'deployment'), output)).to.throw('is not a prepared deployment directory')

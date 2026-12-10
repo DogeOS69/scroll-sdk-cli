@@ -65,11 +65,25 @@ type CapacityGpu = CapacityManagerConfig['gpu']
 /**
  * Core puts `pool.vram_gib` into every run's GPU memory request, fallback runs
  * included, so it must be a floor that every selected GPU meets. Primary runs
- * still name their GPU, so a lower floor does not widen their selection.
+ * still name their GPU, or with additional GPUs are limited by the fleet's GPU
+ * list, so a lower floor does not widen their selection.
  */
-function poolVramGib(primary: CapacityGpu, fallback?: CapacityGpu): number {
-  const policy = ['A10G', 'L4'].includes(primary) ? 22 : primary === 'L40S' ? 44 : 24
-  return Math.min(policy, ...(fallback ? [VRAM_GIB[fallback]] : []))
+function poolVramGib(primary: CapacityGpu[], fallback: CapacityGpu[]): number {
+  const policy = (gpu: CapacityGpu) => ['A10G', 'L4'].includes(gpu) ? 22 : gpu === 'L40S' ? 44 : 24
+  return Math.min(...primary.map(gpu => policy(gpu)), ...fallback.map(gpu => VRAM_GIB[gpu]))
+}
+
+/** The GPU types a fleet accepts: `gpu` first, then `additionalGpus`. */
+function poolGpus(pool: {additionalGpus?: CapacityGpu[]; gpu: CapacityGpu}): CapacityGpu[] {
+  return [pool.gpu, ...(pool.additionalGpus ?? [])]
+}
+
+function validateAdditionalGpus(pool: {additionalGpus?: unknown; gpu: CapacityGpu}, label: string): void {
+  const extra = pool.additionalGpus
+  if (extra === undefined) return
+  if (!Array.isArray(extra) || extra.some(gpu => typeof gpu !== 'string' || !Object.hasOwn(architectures, gpu)) || new Set([pool.gpu, ...extra]).size !== extra.length + 1) {
+    throw new Error(`${label} must list distinct supported GPUs other than gpu: ${Object.keys(architectures).join(', ')}`)
+  }
 }
 
 /** Match Core's transport boundary and preserve the operator's TLS endpoint. */
@@ -93,11 +107,13 @@ export function resolveCapacityManager(spec: DeploymentSpec): {fleet: Required<N
   validateCapacityConnection(input.connection)
   const runtimeEstimates = {bridgeStateSeconds: 1800, l2RangeAggregationSeconds: 1800, scrollBatchSeconds: 300, scrollChunkSeconds: 60, ...input.runtimeEstimates}
   for (const value of Object.values(runtimeEstimates)) if (!Number.isSafeInteger(value) || value < 1) throw new Error('capacityManager.runtimeEstimates must contain positive integer seconds')
-  const fleet = {action: input.fleet?.action ?? 'create', cpus: input.fleet?.cpus ?? 16, diskSizeGiB: input.fleet?.diskSizeGiB ?? 200, idleDurationSeconds: input.fleet?.idleDurationSeconds ?? 600, memoryGiB: input.fleet?.memoryGiB ?? (input.gpu === 'L40S' ? 128 : 64)}
+  // Before the fleet defaults read the list.
+  validateAdditionalGpus(input, 'capacityManager.additionalGpus')
+  const fleet = {action: input.fleet?.action ?? 'create', cpus: input.fleet?.cpus ?? 16, diskSizeGiB: input.fleet?.diskSizeGiB ?? 200, idleDurationSeconds: input.fleet?.idleDurationSeconds ?? 600, memoryGiB: input.fleet?.memoryGiB ?? (poolGpus(input).every(gpu => gpu === 'L40S') ? 128 : 64)}
   const maxPricePerHourUsd = input.maxPricePerHourUsd ?? (input.provider === 'vastai' ? 0.8 : 1.5)
   // The estimate must cover every fleet a worker can run in; see the check below.
   const workerBudgetUsdPerHour = input.workerBudgetUsdPerHour ?? Math.max(maxPricePerHourUsd, input.fallback?.maxPricePerHourUsd ?? 0)
-  const config = {...input, fleet, instanceTypes: input.instanceTypes ?? [], maxHourlyCostUsd: input.maxHourlyCostUsd ?? (input.provider === 'vastai' ? 1.6 : 3), maxPricePerHourUsd, maxWorkers: input.maxWorkers ?? 2, minReliability: input.minReliability ?? 0.95, minWorkers: input.minWorkers ?? 1, runtimeEstimates, scaleDownTtlSeconds: input.scaleDownTtlSeconds ?? 300, steadyStateFloor: input.steadyStateFloor ?? 1, targetDrainSeconds: input.targetDrainSeconds ?? 600, workerBudgetUsdPerHour, workerIdPrefix: input.workerIdPrefix ?? `cm-${digest(spec.metadata.name).slice(0, 16)}`}
+  const config = {...input, additionalGpus: input.additionalGpus ?? [], fleet, instanceTypes: input.instanceTypes ?? [], maxHourlyCostUsd: input.maxHourlyCostUsd ?? (input.provider === 'vastai' ? 1.6 : 3), maxPricePerHourUsd, maxWorkers: input.maxWorkers ?? 2, minReliability: input.minReliability ?? 0.95, minWorkers: input.minWorkers ?? 1, runtimeEstimates, scaleDownTtlSeconds: input.scaleDownTtlSeconds ?? 300, steadyStateFloor: input.steadyStateFloor ?? 1, targetDrainSeconds: input.targetDrainSeconds ?? 600, workerBudgetUsdPerHour, workerIdPrefix: input.workerIdPrefix ?? `cm-${digest(spec.metadata.name).slice(0, 16)}`}
   if (!CAPACITY_PROVIDERS.includes(config.provider) || !Object.hasOwn(architectures, config.gpu)) throw new Error('Unsupported capacityManager provider/GPU')
   if (!config.image?.repository || !/^[\w./:-]+$/.test(config.image.repository) || !/^sha256:[\da-f]{64}$/.test(config.image.digest)) throw new Error('capacityManager.image must select a published immutable capacity-manager binary image')
   if (!/^[a-z][\da-z-]{0,29}$/.test(config.workerIdPrefix)) throw new Error('capacityManager.workerIdPrefix must be a lowercase resource prefix, at most 30 characters')
@@ -143,6 +159,7 @@ export function resolveCapacityManager(spec: DeploymentSpec): {fleet: Required<N
     const {fallback} = config
     if (!CAPACITY_PROVIDERS.includes(fallback.provider)) throw new Error('capacityManager.fallback.provider must be aws, gcp or vastai')
     if (config.fleets.includes(fallback.fleet)) throw new Error('Fallback fleet must be distinct from primary fleets')
+    validateAdditionalGpus(fallback, 'capacityManager.fallback.additionalGpus')
     if (!Number.isFinite(fallback.maxPricePerHourUsd) || fallback.maxPricePerHourUsd <= 0) throw new Error('capacityManager.fallback.maxPricePerHourUsd must be positive and finite')
     // Core keeps one per-worker cost estimate for both fleets.
     if (config.workerBudgetUsdPerHour < fallback.maxPricePerHourUsd) throw new Error('capacityManager.workerBudgetUsdPerHour must cover the fallback maxPricePerHourUsd')
@@ -157,7 +174,7 @@ export function resolveCapacityManager(spec: DeploymentSpec): {fleet: Required<N
 function fallbackSpec(spec: DeploymentSpec, primary: Pick<CapacityManagerConfig, 'fleet' | 'maxHourlyCostUsd' | 'minReliability' | 'workerBudgetUsdPerHour'>): DeploymentSpec {
   const input = spec.capacityManager!
   const fallback = input.fallback!
-  return {...spec, capacityManager: {...input, fallback: undefined, fleet: primary.fleet, fleets: [fallback.fleet], gpu: fallback.gpu, instanceTypes: fallback.instanceTypes ?? [], maxHourlyCostUsd: primary.maxHourlyCostUsd, maxPricePerHourUsd: fallback.maxPricePerHourUsd, minReliability: fallback.minReliability ?? primary.minReliability, provider: fallback.provider, regions: fallback.regions, workerBudgetUsdPerHour: primary.workerBudgetUsdPerHour}}
+  return {...spec, capacityManager: {...input, additionalGpus: fallback.additionalGpus, fallback: undefined, fleet: primary.fleet, fleets: [fallback.fleet], gpu: fallback.gpu, instanceTypes: fallback.instanceTypes ?? [], maxHourlyCostUsd: primary.maxHourlyCostUsd, maxPricePerHourUsd: fallback.maxPricePerHourUsd, minReliability: fallback.minReliability ?? primary.minReliability, provider: fallback.provider, regions: fallback.regions, workerBudgetUsdPerHour: primary.workerBudgetUsdPerHour}}
 }
 
 /** Reviewable dstack 0.21.5 fleet intent; preparation never requests initial instances. */
@@ -172,7 +189,7 @@ export function capacityManagerFleets(spec: DeploymentSpec): {action: 'create' |
     name,
     nodes: {max: config.maxWorkers, min: 0, target: 0},
     regions: config.regions,
-    resources: {cpu: `${config.fleet.cpus}..`, disk: {size: `${config.fleet.diskSizeGiB}GB..`}, gpu: {count: 1, name: [config.gpu], vendor: 'nvidia'}, memory: `${config.fleet.memoryGiB}GB..`},
+    resources: {cpu: `${config.fleet.cpus}..`, disk: {size: `${config.fleet.diskSizeGiB}GB..`}, gpu: {count: 1, name: poolGpus(config), vendor: 'nvidia'}, memory: `${config.fleet.memoryGiB}GB..`},
     spot_policy: 'on-demand',
     type: 'fleet',
   }))
@@ -182,8 +199,8 @@ export function capacityManagerFleets(spec: DeploymentSpec): {action: 'create' |
 
 /** capacity.yaml field for each spec capacityManager field, for messages about a capacity.yaml change. */
 const DOCUMENT_FIELDS: Record<string, string> = {
-  'fleet.cpus': 'resources.cpus', 'fleet.diskSizeGiB': 'resources.diskGiB', 'fleet.idleDurationSeconds': 'resources.idleSeconds', 'fleet.memoryGiB': 'resources.memoryGiB',
-  fleets: 'primary.fleet', gpu: 'primary.gpu', instanceTypes: 'primary.instanceTypes', maxHourlyCostUsd: 'scaling.maxHourlyCostUsd', maxPricePerHourUsd: 'primary.maxPricePerHourUsd',
+  additionalGpus: 'primary.additionalGpus', 'fleet.cpus': 'resources.cpus', 'fleet.diskSizeGiB': 'resources.diskGiB', 'fleet.idleDurationSeconds': 'resources.idleSeconds',
+  'fleet.memoryGiB': 'resources.memoryGiB', fleets: 'primary.fleet', gpu: 'primary.gpu', instanceTypes: 'primary.instanceTypes', maxHourlyCostUsd: 'scaling.maxHourlyCostUsd', maxPricePerHourUsd: 'primary.maxPricePerHourUsd',
   maxWorkers: 'scaling.maxWorkers', minReliability: 'primary.minReliability', minWorkers: 'scaling.minWorkers', project: 'project', provider: 'primary.provider', regions: 'primary.regions',
   runtimeEstimates: 'runtimeEstimates', scaleDownTtlSeconds: 'scaling.scaleDownTtlSeconds', steadyStateFloor: 'scaling.steadyStateFloor', targetDrainSeconds: 'scaling.targetDrainSeconds',
   workerBudgetUsdPerHour: 'scaling.workerBudgetUsdPerHour',
@@ -229,8 +246,10 @@ export function preserveCapacityTuning(spec: DeploymentSpec, values: any, existi
   for (const fleet of values.initialization?.fleets ?? []) {
     const old = existing.initialization?.fleets?.find((item: any) => item.name === fleet.name)
     if (!old) continue
+    // The memory default follows the GPU list, so a changed list takes the new default.
+    const sameGpus = isDeepStrictEqual(old.resources?.gpu?.name, fleet.resources?.gpu?.name)
     for (const [field, key] of [['cpus', 'cpu'], ['memoryGiB', 'memory'], ['diskSizeGiB', 'disk']] as const) {
-      if (intent.fleet?.[field] === undefined && old.resources?.[key] !== undefined) fleet.resources[key] = structuredClone(old.resources[key])
+      if (intent.fleet?.[field] === undefined && old.resources?.[key] !== undefined && (key !== 'memory' || sameGpus)) fleet.resources[key] = structuredClone(old.resources[key])
     }
 
     if (intent.fleet?.idleDurationSeconds === undefined && old.idle_duration !== undefined) fleet.idle_duration = old.idle_duration
@@ -242,9 +261,9 @@ export function buildCapacityManagerValues(spec: DeploymentSpec, worker: ProverW
   if (!/^sha256:[\da-f]{64}$/.test(worker.image.digest) || worker.required_build_class !== 'production' || !isDeepStrictEqual(worker.image, imageCheck.image) || !imageCheck.cudaArchitectures.includes(architectures[config.gpu])) throw new Error('capacityManager GPU/image does not match the checked production Worker')
   if (publication.verification.anonymousHttpReadback !== 'passed' || publication.verification.authenticatedS3Readback !== 'passed') throw new Error('Publish and verify Worker artifacts before preparing capacity-manager')
   const families = Object.fromEntries([['scroll_chunk', config.runtimeEstimates.scrollChunkSeconds], ['scroll_batch', config.runtimeEstimates.scrollBatchSeconds], ['l2_range_aggregation', config.runtimeEstimates.l2RangeAggregationSeconds], ['bridge_state', config.runtimeEstimates.bridgeStateSeconds]].map(([name, seconds]) => [name, {max_workers: config.maxWorkers, min_vram_gib: FAMILY_MIN_VRAM_GIB, min_workers: 0, runtime_seconds: seconds}]))
-  const policy = {families, global: {liveness_floor: config.minWorkers, max_workers: config.maxWorkers, scale_down_ttl_seconds: config.scaleDownTtlSeconds, steady_state_floor: config.steadyStateFloor, target_drain_seconds: config.targetDrainSeconds}, pool: {gpu_class: config.gpu, hourly_cost_usd_per_worker: config.workerBudgetUsdPerHour, max_hourly_cost_usd: config.maxHourlyCostUsd, max_workers: config.maxWorkers, provider: config.provider, provider_diversity_min: 1, vram_gib: poolVramGib(config.gpu, config.fallback?.gpu)}}
-  const selectedArchitectures = [architectures[config.gpu], ...(config.fallback ? [architectures[config.fallback.gpu]] : [])]
-  if (selectedArchitectures.some(architecture => !imageCheck.cudaArchitectures.includes(architecture))) throw new Error('Fallback GPU/image does not match the checked production Worker')
+  const policy = {families, global: {liveness_floor: config.minWorkers, max_workers: config.maxWorkers, scale_down_ttl_seconds: config.scaleDownTtlSeconds, steady_state_floor: config.steadyStateFloor, target_drain_seconds: config.targetDrainSeconds}, pool: {...(config.additionalGpus.length > 0 ? {} : {gpu_class: config.gpu}), hourly_cost_usd_per_worker: config.workerBudgetUsdPerHour, max_hourly_cost_usd: config.maxHourlyCostUsd, max_workers: config.maxWorkers, provider: config.provider, provider_diversity_min: 1, vram_gib: poolVramGib(poolGpus(config), config.fallback ? poolGpus(config.fallback) : [])}}
+  const selectedArchitectures = [...poolGpus(config), ...(config.fallback ? poolGpus(config.fallback) : [])].map(gpu => architectures[gpu])
+  if (selectedArchitectures.some(architecture => !imageCheck.cudaArchitectures.includes(architecture))) throw new Error('Selected GPU/image does not match the checked production Worker')
   const launch = workerLaunch(worker, publication, '{worker_id}', selectedArchitectures)
   return {image: config.image, manager: {dstack: {fallbackFleet: config.fallback?.fleet ?? '', fleets: config.fleets, instanceTypes: config.instanceTypes, maxPricePerHourUsd: config.maxPricePerHourUsd, project: config.project, regions: config.regions}, policy: toml.stringify(policy as any), ...(config.proverGatewayBaseUrl ? {proverGatewayBaseUrl: config.proverGatewayBaseUrl} : {}), proofWorkBaseUrl: spec.proofTopology!.deployment.proofWorkPublicUrl ?? 'http://withdrawal-processor:9300', workerCommand: launch.command, workerEnv: launch.env, workerIdPrefix: config.workerIdPrefix, workerImage: `${worker.image.repository}@${worker.image.digest}`}, prepared: true}
 }

@@ -1,5 +1,13 @@
 /** Persistent, queue-driven remote GPU capacity managed by Core. */
 export interface CapacityManagerConfig {
+  /**
+   * More GPU types the primary fleets accept besides `gpu`, for example `[L40S]`
+   * with `gpu: L4` when the cheaper GPU is often unavailable. dstack takes the
+   * cheapest matching offer within `maxPricePerHourUsd`. Set, the policy names no
+   * `gpu_class`, because Core would request only that GPU; the fleets' GPU list
+   * selects the GPU instead.
+   */
+  additionalGpus?: Array<'A10G' | 'A100' | 'A6000' | 'L4' | 'L40S' | 'RTX3090' | 'RTX4090'>
   /** Explicit transport selection. Omit only for legacy prepared HTTPS values. */
   connection?: {
     /** Independently managed internal ALB. No CloudFormation ownership is assumed. */
@@ -23,6 +31,8 @@ export interface CapacityManagerConfig {
    * Core's fallback names only this fleet.
    */
   fallback?: {
+    /** More GPU types the fallback fleet accepts besides `gpu`; see the primary `additionalGpus`. */
+    additionalGpus?: Array<'A10G' | 'A100' | 'A6000' | 'L4' | 'L40S' | 'RTX3090' | 'RTX4090'>
     fleet: string
     gpu: 'A10G' | 'A100' | 'A6000' | 'L4' | 'L40S' | 'RTX3090' | 'RTX4090'
     /** Restrict the fallback fleet to these instance types (AWS, GCP); omit to match on GPU and resources. */

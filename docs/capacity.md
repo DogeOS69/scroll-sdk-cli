@@ -140,6 +140,7 @@ primary:
   fleet: aws-l4
   provider: aws
   gpu: L4
+  # additionalGpus: [L40S]         # optional; also add its instance type and price, see below
   regions: [us-east-1]
   instanceTypes: [g6.4xlarge]      # optional
   maxPricePerHourUsd: 1.50         # fleet max_price and the manager's per-run ceiling
@@ -162,14 +163,26 @@ scaling:
 runtimeEstimates: {scrollChunkSeconds: 60, scrollBatchSeconds: 300, l2RangeAggregationSeconds: 1800, bridgeStateSeconds: 1800}
 ```
 
-The rules are the same as for `capacityManager` in the deployment spec: both
-GPU architectures must be in the checked Worker image, `workerBudgetUsdPerHour`
+The rules are the same as for `capacityManager` in the deployment spec: every
+selected GPU architecture must be in the checked Worker image, `workerBudgetUsdPerHour`
 must cover both pool prices, `maxHourlyCostUsd` must fund `minWorkers`, and
 every AWS region needs a VPC ID. Any provider pair is accepted for the primary
 and the fallback, for example a Vast primary with an on-demand AWS or GCP
 fallback. See
 [activation](capacity-manager-activation.md#optional-fallback-fleet) for the
 fallback semantics.
+
+A pool's optional `additionalGpus` lets its fleet accept more GPU types than
+`gpu`, for example an L4 fleet that also takes L40S when L4 capacity is short.
+List the matching `instanceTypes` and set `maxPricePerHourUsd` to cover the
+dearest one: dstack takes the cheapest matching offer. With primary
+`additionalGpus`, the policy names no `gpu_class` (Core would request only that
+GPU) and the fleet's GPU list selects the GPU. The pool's `vram_gib` floor is
+the smallest of the selected GPUs. When `resources.memoryGiB` is unset it is
+64, or 128 if every primary GPU is an L40S. A `capacity.yaml` written from a
+deployed fleet carries that fleet's memory, so lower `memoryGiB` when an added
+GPU's instances have less: a 128 GiB L40S fleet never matches `g6.4xlarge`.
+Nothing checks that `instanceTypes` and the price admit the added GPU.
 
 `providers` lists every backend of the dstack project, GCP included: a provider
 that is not listed is deleted from the project. A `capacity.yaml` written by an
