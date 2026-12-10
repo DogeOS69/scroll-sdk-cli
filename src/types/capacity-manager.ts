@@ -55,6 +55,13 @@ export interface CapacityManagerConfig {
   minWorkers?: number
   /** Dedicated dstack project; defaults the imported controller project to this name. */
   project: string
+  /**
+   * dogeos-core #2044: the proof coordinator's prover gateway, for example
+   * `http://proof-coordinator:7788`. Set, the manager does not stop a worker
+   * that is proving an eager chunk task. Needs a capacity-manager image with
+   * #2044, which older images reject, and capacity-manager chart 0.1.12.
+   */
+  proverGatewayBaseUrl?: string
   provider: 'aws' | 'gcp' | 'vastai'
   regions: string[]
   /** Measured estimates used by Core's planner, not execution time limits. */

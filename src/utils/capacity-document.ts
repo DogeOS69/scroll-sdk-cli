@@ -136,6 +136,7 @@ export function capacityManagerFromDocument(document: CapacityDocument, base: Ca
     steadyStateFloor: scaling?.steadyStateFloor,
     targetDrainSeconds: scaling?.targetDrainSeconds,
     workerBudgetUsdPerHour: scaling?.workerBudgetUsdPerHour,
+    ...(base.proverGatewayBaseUrl ? {proverGatewayBaseUrl: base.proverGatewayBaseUrl} : {}),
     ...(base.workerIdPrefix ? {workerIdPrefix: base.workerIdPrefix} : {}),
   }
 }
