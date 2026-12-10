@@ -116,9 +116,9 @@ export function writeCapacityDocument(root: string, document: CapacityDocument):
 export function capacityManagerFromDocument(document: CapacityDocument, base: CapacityManagerConfig): CapacityManagerConfig {
   const {fallback, primary, resources, scaling} = document
   return {
-    ...(primary.additionalGpus ? {additionalGpus: primary.additionalGpus} : {}),
+    ...(primary.additionalGpus === undefined ? {} : {additionalGpus: primary.additionalGpus}),
     ...(base.connection ? {connection: base.connection} : {}),
-    ...(fallback ? {fallback: {...(fallback.additionalGpus ? {additionalGpus: fallback.additionalGpus} : {}), fleet: fallback.fleet, gpu: fallback.gpu, ...(fallback.instanceTypes ? {instanceTypes: fallback.instanceTypes} : {}), maxPricePerHourUsd: fallback.maxPricePerHourUsd, ...(fallback.minReliability === undefined ? {} : {minReliability: fallback.minReliability}), provider: fallback.provider, regions: fallback.regions}} : {}),
+    ...(fallback ? {fallback: {...(fallback.additionalGpus === undefined ? {} : {additionalGpus: fallback.additionalGpus}), fleet: fallback.fleet, gpu: fallback.gpu, ...(fallback.instanceTypes ? {instanceTypes: fallback.instanceTypes} : {}), maxPricePerHourUsd: fallback.maxPricePerHourUsd, ...(fallback.minReliability === undefined ? {} : {minReliability: fallback.minReliability}), provider: fallback.provider, regions: fallback.regions}} : {}),
     fleet: {action: base.fleet?.action ?? 'create', cpus: resources?.cpus, diskSizeGiB: resources?.diskGiB, idleDurationSeconds: resources?.idleSeconds, memoryGiB: resources?.memoryGiB},
     fleets: [primary.fleet],
     gpu: primary.gpu,

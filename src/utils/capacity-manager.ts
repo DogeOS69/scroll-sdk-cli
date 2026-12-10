@@ -246,8 +246,10 @@ export function preserveCapacityTuning(spec: DeploymentSpec, values: any, existi
   for (const fleet of values.initialization?.fleets ?? []) {
     const old = existing.initialization?.fleets?.find((item: any) => item.name === fleet.name)
     if (!old) continue
+    // The memory default follows the GPU list, so a changed list takes the new default.
+    const sameGpus = isDeepStrictEqual(old.resources?.gpu?.name, fleet.resources?.gpu?.name)
     for (const [field, key] of [['cpus', 'cpu'], ['memoryGiB', 'memory'], ['diskSizeGiB', 'disk']] as const) {
-      if (intent.fleet?.[field] === undefined && old.resources?.[key] !== undefined) fleet.resources[key] = structuredClone(old.resources[key])
+      if (intent.fleet?.[field] === undefined && old.resources?.[key] !== undefined && (key !== 'memory' || sameGpus)) fleet.resources[key] = structuredClone(old.resources[key])
     }
 
     if (intent.fleet?.idleDurationSeconds === undefined && old.idle_duration !== undefined) fleet.idle_duration = old.idle_duration

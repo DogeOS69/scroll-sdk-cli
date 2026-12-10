@@ -43,14 +43,19 @@ describe('Core capacity manager', () => {
     tuning.global.target_drain_seconds = 123
     tuning.global.max_workers = 999
     original.manager.policy = toml.stringify(tuning)
-    original.initialization.fleets[0].resources = {cpu: '24..', disk: {size: '400GB..'}, gpu: {name: ['WRONG']}, memory: '96GB..'}
+    original.initialization.fleets[0].resources = {cpu: '24..', disk: {size: '400GB..'}, gpu: {name: ['L4']}, memory: '96GB..'}
+    const changedGpus = structuredClone(values)
     preserveCapacityTuning(input.spec, values, original)
     const result = toml.parse(values.manager.policy) as any
     expect(result.families.scroll_chunk.runtime_seconds).eq(321)
     expect(result.global.target_drain_seconds).eq(123)
     expect(result.global.max_workers).eq(2)
     expect(values.initialization.fleets[0].resources).include({cpu: '24..', memory: '96GB..'})
-    expect(values.initialization.fleets[0].resources.gpu.name).deep.eq(['L4'])
+    // A changed GPU list keeps the spec's GPUs and takes the memory default for them.
+    original.initialization.fleets[0].resources.gpu.name = ['WRONG']
+    preserveCapacityTuning(input.spec, changedGpus, original)
+    expect(changedGpus.initialization.fleets[0].resources).include({cpu: '24..', memory: '64GB..'})
+    expect(changedGpus.initialization.fleets[0].resources.gpu.name).deep.eq(['L4'])
     input.spec.capacityManager!.runtimeEstimates = {scrollChunkSeconds: 111}
     const explicit = buildCapacityManagerValues(input.spec, input.worker, input.publication, input.imageCheck)
     preserveCapacityTuning(input.spec, explicit, original)

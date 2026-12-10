@@ -1405,8 +1405,13 @@ ServiceAccount annotation is rejected; the central role reference is authoritati
 `.scrollsdk/capacity-manager/fleets/*.yaml`. Provider, GPU, regions, instance types,
 price ceiling and maximum node count come from `capacityManager`. Each fleet starts with `min: 0, target: 0`;
 creating it does not rent an initial instance. Fleet defaults are 16 CPUs,
-64 GiB RAM (128 GiB for L40S), 200 GiB disk and 600 seconds of idle time, all
-configurable under `capacityManager.fleet`. The idle timer releases unused
+64 GiB RAM (128 GiB when every GPU is an L40S), 200 GiB disk and 600 seconds
+of idle time, all configurable under `capacityManager.fleet`; a re-render keeps
+the deployed CPU, memory and disk unless set, and memory only while the fleet's
+GPU list is unchanged. `capacityManager.additionalGpus` (and
+`fallback.additionalGpus`) let a fleet accept more GPU types than `gpu`; with
+primary `additionalGpus` the policy names no `gpu_class` and the fleet's GPU
+list selects the GPU. List matching `instanceTypes` and a price that covers them. The idle timer releases unused
 instances; it does not limit worker runtime. Core's `minWorkers` independently
 controls warm workers after the manager starts. Existing fleets are reused only
 when their effective configuration matches, including limits and idle policy.

@@ -350,7 +350,7 @@ export function createCapacityDocument(rootInput: string): {document: CapacityDo
   const fleetGpus: Array<CapacityPool['gpu']> | undefined = Array.isArray(initial?.resources?.gpu?.name) && initial.resources.gpu.name.length > 0 ? initial.resources.gpu.name : undefined
   const primaryGpu = (policy.pool?.gpu_class ?? fleetGpus?.[0] ?? config.gpu) as CapacityPool['gpu']
   // A deployed gpu_class is the only GPU Core requests, whatever the fleet accepts.
-  const additionalGpus = policy.pool?.gpu_class ? [] : fleetGpus?.filter(gpu => gpu !== primaryGpu) ?? config.additionalGpus
+  const additionalGpus = policy.pool?.gpu_class ? [] : fleetGpus ? [...new Set(fleetGpus)].filter(gpu => gpu !== primaryGpu) : config.additionalGpus
   const primary: CapacityPool = {
     ...(additionalGpus.length > 0 ? {additionalGpus} : {}),
     fleet: dstack.fleets?.[0] ?? config.fleets[0], gpu: primaryGpu,
@@ -364,11 +364,13 @@ export function createCapacityDocument(rootInput: string): {document: CapacityDo
   // Fallback runs name no GPU; the initialized fallback fleet's GPU list selects it.
   const fallbackInitial = (values.initialization?.fleets ?? []).find((fleet: any) => fleet.name === fallbackName)
   const fallbackFleetGpus: Array<CapacityPool['gpu']> | undefined = Array.isArray(fallbackInitial?.resources?.gpu?.name) && fallbackInitial.resources.gpu.name.length > 0 ? fallbackInitial.resources.gpu.name : undefined
-  const fallbackAdditionalGpus = fallbackFleetGpus ? fallbackFleetGpus.slice(1) : config.fallback?.additionalGpus ?? []
+  const fallbackAdditionalGpus = fallbackFleetGpus ? [...new Set(fallbackFleetGpus)].filter(gpu => gpu !== fallbackFleetGpus[0]) : config.fallback?.additionalGpus ?? []
+  // Its instance types and price ceiling are the fleet's, like its GPU list.
+  const fallbackInstanceTypes: string[] | undefined = Array.isArray(fallbackInitial?.instance_types) ? fallbackInitial.instance_types : config.fallback?.instanceTypes
   const fallback: CapacityPool | undefined = fallbackName && config.fallback ? {
     ...(fallbackAdditionalGpus.length > 0 ? {additionalGpus: fallbackAdditionalGpus} : {}),
-    fleet: fallbackName, gpu: fallbackFleetGpus?.[0] ?? config.fallback.gpu, ...(config.fallback.instanceTypes?.length ? {instanceTypes: config.fallback.instanceTypes} : {}),
-    maxPricePerHourUsd: config.fallback.maxPricePerHourUsd, ...(config.fallback.provider === 'vastai' ? {minReliability: config.fallback.minReliability ?? config.minReliability} : {}),
+    fleet: fallbackName, gpu: fallbackFleetGpus?.[0] ?? config.fallback.gpu, ...(fallbackInstanceTypes?.length ? {instanceTypes: fallbackInstanceTypes} : {}),
+    maxPricePerHourUsd: typeof fallbackInitial?.max_price === 'number' ? fallbackInitial.max_price : config.fallback.maxPricePerHourUsd, ...(config.fallback.provider === 'vastai' ? {minReliability: config.fallback.minReliability ?? config.minReliability} : {}),
     provider: config.fallback.provider, regions: config.fallback.regions,
   } : undefined
   if (fallbackName && !config.fallback) warnings.push(`Fallback fleet ${fallbackName} is set in the values but not in the intent; add it to ${CAPACITY_DOCUMENT} by hand`)

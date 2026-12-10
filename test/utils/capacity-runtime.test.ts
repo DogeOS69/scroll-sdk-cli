@@ -194,8 +194,14 @@ describe('capacity.yaml creation and render', function () {
     const intent = capacitySpec(root)
     delete intent.capacityManager!.fallback!.additionalGpus
     fs.writeFileSync(intentFile, JSON.stringify(intent))
+    // The deployed fallback fleet was edited by hand: a repeated GPU and a higher price ceiling.
+    const valuesFile = path.join(root, 'values/capacity-manager-production.yaml')
+    const deployed = yaml.load(fs.readFileSync(valuesFile, 'utf8')) as any
+    Object.assign(deployed.initialization.fleets[1], {max_price: 0.9})
+    deployed.initialization.fleets[1].resources.gpu.name = ['RTX3090', 'RTX4090', 'RTX3090']
+    fs.writeFileSync(valuesFile, yaml.dump(deployed))
     fs.rmSync(path.join(root, CAPACITY_DOCUMENT))
-    expect(createDocument(root).document.fallback).to.deep.include({additionalGpus: ['RTX4090'], gpu: 'RTX3090'})
+    expect(createDocument(root).document.fallback).to.deep.include({additionalGpus: ['RTX4090'], gpu: 'RTX3090', maxPricePerHourUsd: 0.9})
   })
 
   it('refuses a directory that is not a prepared deployment, such as running from inside it', () => {

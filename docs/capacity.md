@@ -140,7 +140,7 @@ primary:
   fleet: aws-l4
   provider: aws
   gpu: L4
-  # additionalGpus: [L40S]         # optional; see below
+  # additionalGpus: [L40S]         # optional; also add its instance type and price, see below
   regions: [us-east-1]
   instanceTypes: [g6.4xlarge]      # optional
   maxPricePerHourUsd: 1.50         # fleet max_price and the manager's per-run ceiling
@@ -182,6 +182,7 @@ the smallest of the selected GPUs. When `resources.memoryGiB` is unset it is
 64, or 128 if every primary GPU is an L40S. A `capacity.yaml` written from a
 deployed fleet carries that fleet's memory, so lower `memoryGiB` when an added
 GPU's instances have less: a 128 GiB L40S fleet never matches `g6.4xlarge`.
+Nothing checks that `instanceTypes` and the price admit the added GPU.
 
 `providers` lists every backend of the dstack project, GCP included: a provider
 that is not listed is deleted from the project. A `capacity.yaml` written by an
