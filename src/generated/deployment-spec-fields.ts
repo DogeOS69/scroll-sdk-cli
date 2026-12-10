@@ -46,7 +46,7 @@ export const deploymentSpecFields: Record<string, {keys?: readonly string[]; kin
   "$.bridge.targetAmounts": {"keys":["bridge","feeWallet","sequencer"],"kind":"object"},
   "$.bridge.targetAmountsSats": {"keys":["bridge","feeWallet","sequencer"],"kind":"object"},
   "$.bridgeHistory": {"keys":["enabled"],"kind":"object"},
-  "$.capacityManager": {"keys":["connection","fallback","fleet","fleets","gpu","image","instanceTypes","maxHourlyCostUsd","maxPricePerHourUsd","maxWorkers","minReliability","minWorkers","project","provider","regions","runtimeEstimates","scaleDownTtlSeconds","steadyStateFloor","targetDrainSeconds","workerBudgetUsdPerHour","workerIdPrefix"],"kind":"object"},
+  "$.capacityManager": {"keys":["connection","fallback","fleet","fleets","gpu","image","instanceTypes","maxHourlyCostUsd","maxPricePerHourUsd","maxWorkers","minReliability","minWorkers","project","proverGatewayBaseUrl","provider","regions","runtimeEstimates","scaleDownTtlSeconds","steadyStateFloor","targetDrainSeconds","workerBudgetUsdPerHour","workerIdPrefix"],"kind":"object"},
   "$.capacityManager.connection": {"keys":["existingAlb","internalAlb","mode","serverUrl"],"kind":"object"},
   "$.capacityManager.connection.existingAlb": {"keys":["listenerArn","loadBalancerArn","targetGroupArn"],"kind":"object"},
   "$.capacityManager.connection.internalAlb": {"keys":["awsProfile","certificateArn","hostname","inboundCidrs","region","stackName","subnets","vpcId"],"kind":"object"},

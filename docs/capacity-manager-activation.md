@@ -70,6 +70,15 @@ either. `maxHourlyCostUsd` must fund `minWorkers` at that estimate.
 An automatic fallback fleet is opt-in as described below; incompatible GPUs
 are rejected during preparation.
 
+`proverGatewayBaseUrl` (optional) points the manager at the proof coordinator's
+prover gateway, for example `http://proof-coordinator:7788`. Eager chunk tasks
+run under coordinator-only leases that the WP capacity summary does not show;
+with the gateway set, the manager pauses eager work before it may stop a worker
+and does not stop a worker that is proving one (dogeos-core #2044). It needs a
+capacity-manager image that includes #2044, since older images reject the
+flag, and capacity-manager chart 0.1.12 or later. `capacity deploy` keeps the
+spec value.
+
 `existing-https` uses an operator-owned endpoint. It must have a publicly trusted,
 hostname-matching certificate that the released Core image accepts. A self-signed
 certificate does not become trusted because the connection is private. Existing

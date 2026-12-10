@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+import {capacityManagerFromDocument} from '../../src/utils/capacity-document.js'
 import {CAPACITY_MANAGER_STATE_PATHS, assertSdkWorkersRetired, buildCapacityManagerValues, capacityManagerDstackUrl, capacityManagerFleets, prepareCapacityManager, prepareCapacityManagerIfSelected, preserveCapacityTuning, resolveCapacityManager} from '../../src/utils/capacity-manager.js'
 import {workerLaunch} from '../../src/utils/capacity-manager-worker.js'
 import {assertDeploymentSpecFields} from '../../src/utils/deployment-spec-fields.js'
@@ -292,6 +293,24 @@ describe('Core capacity manager', () => {
     spec.capacityManager!.fallback = {fleet: 'aws-l4', gpu: 'L4', maxPricePerHourUsd: 1.5, provider: 'aws', regions: ['us-east-1']}
     expect(() => assertCapacityChartVersions(pin('0.1.8'), spec)).throw('An AWS fallback requires capacity-manager chart >= 0.1.9')
     expect(() => assertCapacityChartVersions(pin('0.1.9'), spec, {fleetUpdate: true})).not.throw()
+  })
+
+  it('passes the prover gateway URL only when set and requires capacity-manager chart 0.1.12 for it', () => {
+    const input = fixture()
+    const pin = (version: string) => `CAPACITY_MANAGER_CHART_VERSION ?= ${version}\n`
+    expect(buildCapacityManagerValues(input.spec, input.worker, input.publication, input.imageCheck).manager).not.have.property('proverGatewayBaseUrl')
+    expect(() => assertCapacityChartVersions(pin('0.1.11'), input.spec)).not.throw()
+    input.spec.capacityManager!.proverGatewayBaseUrl = 'http://proof-coordinator:7788'
+    assertDeploymentSpecFields({capacityManager: input.spec.capacityManager})
+    expect(buildCapacityManagerValues(input.spec, input.worker, input.publication, input.imageCheck).manager.proverGatewayBaseUrl).equal('http://proof-coordinator:7788')
+    expect(() => assertCapacityChartVersions(pin('0.1.11'), input.spec)).throw('capacityManager.proverGatewayBaseUrl requires capacity-manager chart >= 0.1.12')
+    expect(() => assertCapacityChartVersions(pin('0.1.12'), input.spec)).not.throw()
+    const document = {apiVersion: 'scrollsdk.dogeos/capacity/v1', primary: {fleet: 'aws-l4', gpu: 'L4', maxPricePerHourUsd: 1.5, provider: 'aws', regions: ['us-east-1']}, project: 'isolated-aws', providers: {aws: {vpcIds: {'us-east-1': 'vpc-0'}}}} as any
+    expect(capacityManagerFromDocument(document, input.spec.capacityManager!).proverGatewayBaseUrl).equal('http://proof-coordinator:7788')
+    for (const url of ['proof-coordinator:7788', 'ftp://proof-coordinator', 'http://user:secret@proof-coordinator:7788', 'http://proof-coordinator:7788?x=1']) {
+      input.spec.capacityManager!.proverGatewayBaseUrl = url
+      expect(() => resolveCapacityManager(input.spec)).throw('capacityManager.proverGatewayBaseUrl must be a credential-free http(s) URL')
+    }
   })
 
   it('prepares a GCP fleet and policy, as primary or fallback, with the imported backend and chart 0.1.10', () => {

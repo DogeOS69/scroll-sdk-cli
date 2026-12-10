@@ -83,7 +83,7 @@ export function capacityManagerDstackUrl(value: unknown): string {
   return value
 }
 
-export function resolveCapacityManager(spec: DeploymentSpec): {fleet: Required<NonNullable<CapacityManagerConfig['fleet']>>} & {runtimeEstimates: Required<NonNullable<CapacityManagerConfig['runtimeEstimates']>>} & Pick<CapacityManagerConfig, 'connection' | 'fallback'> & Required<Omit<CapacityManagerConfig, 'connection' | 'fallback' | 'fleet' | 'runtimeEstimates'>> {
+export function resolveCapacityManager(spec: DeploymentSpec): {fleet: Required<NonNullable<CapacityManagerConfig['fleet']>>} & {runtimeEstimates: Required<NonNullable<CapacityManagerConfig['runtimeEstimates']>>} & Pick<CapacityManagerConfig, 'connection' | 'fallback' | 'proverGatewayBaseUrl'> & Required<Omit<CapacityManagerConfig, 'connection' | 'fallback' | 'fleet' | 'proverGatewayBaseUrl' | 'runtimeEstimates'>> {
   const input = spec.capacityManager
   if (!input) throw new Error('Declare capacityManager in the deployment spec')
   if ('proofWorkers' in spec) throw new Error('proofWorkers has been removed; select capacityManager in the deployment spec')
@@ -103,6 +103,12 @@ export function resolveCapacityManager(spec: DeploymentSpec): {fleet: Required<N
   if (!/^[a-z][\da-z-]{0,29}$/.test(config.workerIdPrefix)) throw new Error('capacityManager.workerIdPrefix must be a lowercase resource prefix, at most 30 characters')
   for (const [key, values] of Object.entries({fleets: config.fleets, instanceTypes: config.instanceTypes, project: [config.project], regions: config.regions})) {
     if (!Array.isArray(values) || (key !== 'instanceTypes' && values.length === 0) || values.some(v => typeof v !== 'string' || !/^[\da-z][\w.-]*$/.test(v))) throw new Error(`capacityManager.${key} must contain explicit resource names`)
+  }
+
+  if (config.proverGatewayBaseUrl !== undefined) {
+    let gatewayUrl: URL | undefined
+    try {gatewayUrl = new URL(config.proverGatewayBaseUrl)} catch {}
+    if (!gatewayUrl || !['http:', 'https:'].includes(gatewayUrl.protocol) || gatewayUrl.username || gatewayUrl.password || gatewayUrl.search || gatewayUrl.hash) throw new Error('capacityManager.proverGatewayBaseUrl must be a credential-free http(s) URL')
   }
 
   if (!['create', 'reuse'].includes(fleet.action)) throw new Error('capacityManager.fleet.action must be create or reuse')
@@ -240,7 +246,7 @@ export function buildCapacityManagerValues(spec: DeploymentSpec, worker: ProverW
   const selectedArchitectures = [architectures[config.gpu], ...(config.fallback ? [architectures[config.fallback.gpu]] : [])]
   if (selectedArchitectures.some(architecture => !imageCheck.cudaArchitectures.includes(architecture))) throw new Error('Fallback GPU/image does not match the checked production Worker')
   const launch = workerLaunch(worker, publication, '{worker_id}', selectedArchitectures)
-  return {image: config.image, manager: {dstack: {fallbackFleet: config.fallback?.fleet ?? '', fleets: config.fleets, instanceTypes: config.instanceTypes, maxPricePerHourUsd: config.maxPricePerHourUsd, project: config.project, regions: config.regions}, policy: toml.stringify(policy as any), proofWorkBaseUrl: spec.proofTopology!.deployment.proofWorkPublicUrl ?? 'http://withdrawal-processor:9300', workerCommand: launch.command, workerEnv: launch.env, workerIdPrefix: config.workerIdPrefix, workerImage: `${worker.image.repository}@${worker.image.digest}`}, prepared: true}
+  return {image: config.image, manager: {dstack: {fallbackFleet: config.fallback?.fleet ?? '', fleets: config.fleets, instanceTypes: config.instanceTypes, maxPricePerHourUsd: config.maxPricePerHourUsd, project: config.project, regions: config.regions}, policy: toml.stringify(policy as any), ...(config.proverGatewayBaseUrl ? {proverGatewayBaseUrl: config.proverGatewayBaseUrl} : {}), proofWorkBaseUrl: spec.proofTopology!.deployment.proofWorkPublicUrl ?? 'http://withdrawal-processor:9300', workerCommand: launch.command, workerEnv: launch.env, workerIdPrefix: config.workerIdPrefix, workerImage: `${worker.image.repository}@${worker.image.digest}`}, prepared: true}
 }
 
 /** The controller certificate does not exist yet; install dstack-controller first. */

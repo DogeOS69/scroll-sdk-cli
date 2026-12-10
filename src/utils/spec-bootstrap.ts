@@ -100,6 +100,10 @@ export function assertCapacityChartVersions(makefile: string, spec: DeploymentSp
       if (spec.capacityManager.fallback?.provider === 'aws') throw new Error('An AWS fallback requires capacity-manager chart >= 0.1.9; set CAPACITY_MANAGER_CHART_VERSION in the Makefile')
     }
 
+    if (chart === 'CAPACITY_MANAGER' && chartBelow(version, 12) && spec.capacityManager.proverGatewayBaseUrl) {
+      throw new Error('capacityManager.proverGatewayBaseUrl requires capacity-manager chart >= 0.1.12; set CAPACITY_MANAGER_CHART_VERSION in the Makefile')
+    }
+
     // Older charts reject the provider in their values schema, at helm install.
     if (chart === 'CAPACITY_MANAGER' && chartBelow(version, 10) && [spec.capacityManager.fallback?.provider, spec.capacityManager.provider].includes('gcp')) {
       throw new Error('A GCP provider requires capacity-manager chart >= 0.1.10; set CAPACITY_MANAGER_CHART_VERSION in the Makefile')
