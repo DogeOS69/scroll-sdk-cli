@@ -2252,15 +2252,15 @@ describe('deployment-spec-generator', () => {
       expect(tsoValues.ingress.main).not.to.have.property('annotations');
       const tsoEnv = Object.fromEntries(tsoValues.env.map((item: any) => [item.name, item.value]));
       expect(tsoEnv.TIMEOUT_CHECK_INTERVAL_SECONDS).to.equal('60');
-      expect(tsoEnv.TSO_CORRECTNESS_MAX_PSBT_BASE64_LEN).to.equal('130048');
-      expect(tsoEnv.TSO_CUBESIGNER_MAX_PSBT_BASE64_LEN).to.equal('130048');
+      expect(tsoEnv).not.to.have.property('TSO_CORRECTNESS_MAX_PSBT_BASE64_LEN');
+      expect(tsoEnv).not.to.have.property('TSO_CUBESIGNER_MAX_PSBT_BASE64_LEN');
 
       const cubesignerValues = yaml.load(files['cubesigner-signer-production.yaml']) as any;
       const cubesignerEnv = Object.fromEntries(cubesignerValues.env.map((item: any) => [item.name, item.value]));
       expect(cubesignerEnv.DOGEOS_CUBESIGNER_SIGNER_LOG_LEVEL).to.equal('info');
       expect(cubesignerEnv.DOGEOS_CUBESIGNER_SIGNER_POLL_INTERVAL).to.equal('500');
       expect(cubesignerEnv.DOGEOS_CUBESIGNER_SIGNER_PROTOCOL_CONTEXT_JSON).to.equal('/app/protocol_context.json');
-      expect(cubesignerEnv.DOGEOS_CUBESIGNER_SIGNER_MAX_PSBT_BASE64_LEN).to.equal('130048');
+      expect(cubesignerEnv).not.to.have.property('DOGEOS_CUBESIGNER_SIGNER_MAX_PSBT_BASE64_LEN');
       expect(cubesignerEnv.DOGEOS_CUBESIGNER_SIGNER_MAX_SIGN_REQUEST_JSON_BYTES).to.equal('262144');
       expect(cubesignerEnv.DOGEOS_CUBESIGNER_SIGNER_MAX_CUBESIGNER_REQUEST_JSON_BYTES).to.equal('393216');
       expect(cubesignerEnv.DOGEOS_CUBESIGNER_SIGNER_MAX_CUBESIGNER_RESPONSE_JSON_BYTES).to.equal('393216');

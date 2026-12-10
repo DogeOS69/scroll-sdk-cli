@@ -3153,8 +3153,10 @@ export default class SetupPrepCharts extends Command {
         const cubesignerChanges = [
           ...removeEnvArrayKeys(productionYaml, [
             // Retired compatibility/configuration surfaces. The signer now has
-            // one correctness/TEE role and the prefixed cap is authoritative.
+            // one correctness/TEE role, and the PSBT base64 cap is a fixed
+            // constant in the signer (dogeos-core #1192); no env var sets it.
             'CUBESIGNER_MAX_PSBT_BASE64_LEN',
+            'DOGEOS_CUBESIGNER_SIGNER_MAX_PSBT_BASE64_LEN',
             'DOGEOS_CUBESIGNER_SIGNER_BRIDGE_NAMESPACE_ID',
             'DOGEOS_CUBESIGNER_SIGNER_SIGNER_ROLE',
           ]),
@@ -3302,6 +3304,17 @@ export default class SetupPrepCharts extends Command {
         const edgeChanges = applyTsoPublicEdgePaths(productionYaml)
         if (edgeChanges.length > 0) {
           changes.push(...edgeChanges)
+          updated = true
+        }
+
+        // TSO no longer reads these PSBT caps; its cap is a fixed constant
+        // (dogeos-core #1192).
+        const retiredTsoEnvChanges = removeEnvArrayKeys(productionYaml, [
+          'TSO_CORRECTNESS_MAX_PSBT_BASE64_LEN',
+          'TSO_CUBESIGNER_MAX_PSBT_BASE64_LEN',
+        ])
+        if (retiredTsoEnvChanges.length > 0) {
+          changes.push(...retiredTsoEnvChanges)
           updated = true
         }
 

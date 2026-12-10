@@ -876,8 +876,6 @@ function generateTsoServiceValues(spec: DeploymentSpec): string {
       { name: 'DOGE_NETWORK', value: spec.dogecoin.network },
       { name: 'WITHDRAWAL_PROCESSOR_URL', value: 'http://withdrawal-processor:3000' },
       { name: 'TIMEOUT_CHECK_INTERVAL_SECONDS', value: '60' },
-      { name: 'TSO_CORRECTNESS_MAX_PSBT_BASE64_LEN', value: '130048' },
-      { name: 'TSO_CUBESIGNER_MAX_PSBT_BASE64_LEN', value: '130048' },
       { name: 'RUST_LOG', value: 'debug' }
     ],
     image,
@@ -1080,7 +1078,6 @@ function generateCubesignerValues(spec: DeploymentSpec, bootstrap = false): stri
       { name: 'DOGEOS_CUBESIGNER_SIGNER_SIGNATURE_DELAY', value: '0' },
       { name: 'DOGEOS_CUBESIGNER_SIGNER_POLL_INTERVAL', value: '500' },
       { name: 'DOGEOS_CUBESIGNER_SIGNER_SESSION_KEEP_ALIVE_INTERVAL', value: '3600000' },
-      { name: 'DOGEOS_CUBESIGNER_SIGNER_MAX_PSBT_BASE64_LEN', value: '130048' },
       { name: 'DOGEOS_CUBESIGNER_SIGNER_MAX_SIGN_REQUEST_JSON_BYTES', value: '262144' },
       { name: 'DOGEOS_CUBESIGNER_SIGNER_MAX_CUBESIGNER_REQUEST_JSON_BYTES', value: '393216' },
       { name: 'DOGEOS_CUBESIGNER_SIGNER_MAX_CUBESIGNER_RESPONSE_JSON_BYTES', value: '393216' },
