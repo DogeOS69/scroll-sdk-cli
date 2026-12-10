@@ -178,8 +178,10 @@ List the matching `instanceTypes` and set `maxPricePerHourUsd` to cover the
 dearest one: dstack takes the cheapest matching offer. With primary
 `additionalGpus`, the policy names no `gpu_class` (Core would request only that
 GPU) and the fleet's GPU list selects the GPU. The pool's `vram_gib` floor is
-the smallest of the selected GPUs, and the default `resources.memoryGiB` stays
-64 unless every primary GPU is an L40S.
+the smallest of the selected GPUs. When `resources.memoryGiB` is unset it is
+64, or 128 if every primary GPU is an L40S. A `capacity.yaml` written from a
+deployed fleet carries that fleet's memory, so lower `memoryGiB` when an added
+GPU's instances have less: a 128 GiB L40S fleet never matches `g6.4xlarge`.
 
 `providers` lists every backend of the dstack project, GCP included: a provider
 that is not listed is deleted from the project. A `capacity.yaml` written by an

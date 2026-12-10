@@ -182,6 +182,22 @@ describe('capacity.yaml creation and render', function () {
     expect(createDocument(root).document.primary).to.deep.include({additionalGpus: ['RTX4090'], gpu: 'RTX3090'})
   })
 
+  it('reads the fallback GPU list back from the deployed fallback fleet', async () => {
+    createDocument(root)
+    addAwsPrimary()
+    editDocument(document => {document.fallback.additionalGpus = ['RTX4090']})
+    allowAws()
+    await render()
+    expect(values('capacity-manager').initialization.fleets[1].resources.gpu.name).to.deep.equal(['RTX3090', 'RTX4090'])
+    // An intent whose fallback predates the added GPU.
+    const intentFile = path.join(root, '.scrollsdk/intent.json')
+    const intent = capacitySpec(root)
+    delete intent.capacityManager!.fallback!.additionalGpus
+    fs.writeFileSync(intentFile, JSON.stringify(intent))
+    fs.rmSync(path.join(root, CAPACITY_DOCUMENT))
+    expect(createDocument(root).document.fallback).to.deep.include({additionalGpus: ['RTX4090'], gpu: 'RTX3090'})
+  })
+
   it('refuses a directory that is not a prepared deployment, such as running from inside it', () => {
     const output = {addWarning() {}, logSuccess() {}, success() {}} as any
     expect(() => startCapacityDocument(path.join(root, 'deployment'), output)).to.throw('is not a prepared deployment directory')

@@ -361,9 +361,13 @@ export function createCapacityDocument(rootInput: string): {document: CapacityDo
   }
   if ((dstack.fleets ?? config.fleets).length > 1) warnings.push(`Only the first primary fleet (${primary.fleet}) is in capacity.yaml; capacity manages one primary fleet`)
   const fallbackName = dstack.fallbackFleet === undefined ? config.fallback?.fleet : dstack.fallbackFleet || undefined
+  // Fallback runs name no GPU; the initialized fallback fleet's GPU list selects it.
+  const fallbackInitial = (values.initialization?.fleets ?? []).find((fleet: any) => fleet.name === fallbackName)
+  const fallbackFleetGpus: Array<CapacityPool['gpu']> | undefined = Array.isArray(fallbackInitial?.resources?.gpu?.name) && fallbackInitial.resources.gpu.name.length > 0 ? fallbackInitial.resources.gpu.name : undefined
+  const fallbackAdditionalGpus = fallbackFleetGpus ? fallbackFleetGpus.slice(1) : config.fallback?.additionalGpus ?? []
   const fallback: CapacityPool | undefined = fallbackName && config.fallback ? {
-    ...(config.fallback.additionalGpus?.length ? {additionalGpus: config.fallback.additionalGpus} : {}),
-    fleet: fallbackName, gpu: config.fallback.gpu, ...(config.fallback.instanceTypes?.length ? {instanceTypes: config.fallback.instanceTypes} : {}),
+    ...(fallbackAdditionalGpus.length > 0 ? {additionalGpus: fallbackAdditionalGpus} : {}),
+    fleet: fallbackName, gpu: fallbackFleetGpus?.[0] ?? config.fallback.gpu, ...(config.fallback.instanceTypes?.length ? {instanceTypes: config.fallback.instanceTypes} : {}),
     maxPricePerHourUsd: config.fallback.maxPricePerHourUsd, ...(config.fallback.provider === 'vastai' ? {minReliability: config.fallback.minReliability ?? config.minReliability} : {}),
     provider: config.fallback.provider, regions: config.fallback.regions,
   } : undefined

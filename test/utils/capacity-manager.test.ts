@@ -77,7 +77,7 @@ describe('Core capacity manager', () => {
     expect(fleets[1]).not.have.property('instance_types')
     expect(fleets[1].backend_options[0].min_reliability).equal(0.95)
     input.imageCheck.cudaArchitectures = ['89']
-    expect(() => buildCapacityManagerValues(input.spec, input.worker, input.publication, input.imageCheck)).throw('Fallback GPU/image')
+    expect(() => buildCapacityManagerValues(input.spec, input.worker, input.publication, input.imageCheck)).throw('Selected GPU/image')
   })
 
   it('inherits resolved AWS resource and budget defaults for the Vast fleet', () => {
@@ -419,7 +419,7 @@ describe('Core capacity manager', () => {
     expect(fallbackFleet.resources.gpu.name).to.deep.equal(['RTX3090', 'RTX4090'])
     expect(toml.parse(buildCapacityManagerValues(input.spec, input.worker, input.publication, input.imageCheck).manager.policy) as any).to.have.nested.property('pool.vram_gib', 22)
 
-    for (const additionalGpus of [['L4'], ['L40S', 'L40S'], ['H100']]) {
+    for (const additionalGpus of [['L4'], ['L40S', 'L40S'], ['H100'], 5, {L40S: true}]) {
       expect(() => resolveCapacityManager({...input.spec, capacityManager: {...input.spec.capacityManager!, additionalGpus} as any})).to.throw('capacityManager.additionalGpus must list distinct supported GPUs')
     }
 
