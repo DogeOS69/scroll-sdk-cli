@@ -2206,7 +2206,8 @@ describe('deployment-spec-generator', () => {
       expect(submitterEnv).not.to.have.property('DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_WITHDRAW_ROOT');
       expect(submitterEnv).not.to.have.property('DOGEOS_ETH_DA_SUBMITTER_BATCH__GENESIS_RELAYED_DEPOSIT_QUEUE_HASH');
       expect(submitterEnv).not.to.have.property('DOGEOS_ETH_DA_SUBMITTER_BATCH__MAX_L2_GAS_PER_CHUNK');
-      expect(submitterEnv).not.to.have.property('DOGEOS_ETH_DA_SUBMITTER_ETHEREUM__MAX_FEE_PER_GAS_WEI');
+      expect(submitterEnv.DOGEOS_ETH_DA_SUBMITTER_ETHEREUM__MAX_FEE_PER_GAS_WEI).to.equal('1000000000000');
+      expect(submitterEnv.DOGEOS_ETH_DA_SUBMITTER_ETHEREUM__MAX_BLOB_BASE_FEE_WEI).to.equal('1000000000000');
 
       const l1InterfaceValuesForRuntime = yaml.load(files['l1-interface-production.yaml']) as any;
       const l1InterfaceRuntimeEnv = l1InterfaceValuesForRuntime.configMaps.env.data;

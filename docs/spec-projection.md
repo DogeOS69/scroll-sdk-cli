@@ -132,6 +132,20 @@ and the direct `--with-values` path:
 | Fee limits | `maxBlobBaseFeeWei`, `maxFeePerGasWei`, `minPriorityFeeWei` |
 | State paths | `submitterDbPath`, `lifecycleDbPath` |
 
+When the spec sets no fee caps, generated values set `maxBlobBaseFeeWei` and
+`maxFeePerGasWei` to 1000 gwei. The caps have no time limit, so the submitter
+README and dogeos-core #1736 keep them far above any real spike and leave
+ordinary spikes to the fee-spike wait.
+
+`publish.feeSpikeTiers` sets that wait (`PUBLISH__FEE_SPIKE_TIERS`) as a list
+of `{minRatio, maxWait}` entries, for example
+`[{minRatio: 3, maxWait: 2h}, {minRatio: 5, maxWait: 4h}]`. Omitted, the
+service default applies (3x/2h, 5x/4h, 10x/6h). `[]` turns the wait off, as the
+README advises where the blob base fee sits near 1 wei (Sepolia, devnets).
+Validation requires `minRatio` of at least 2, rising from tier to tier, and a
+non-empty `maxWait`. Like the other publication settings, it is written by
+direct values generation.
+
 Ethereum DA mainnet requires `publish.maxPendingBlobTxs: 10`,
 `confirmationDepth: 8` and `finalizationDepth: 8`. Omitted fields are filled in
 both generated doge-config and values; conflicting explicit fields fail spec

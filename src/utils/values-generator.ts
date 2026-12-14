@@ -40,7 +40,7 @@ import {
   resolveDogecoinChainId,
 } from './deployment-spec-generator.js'
 import {DSTACK_CONTROLLER_VALUES_FILE, DSTACK_MONITORING_VALUES_FILE, generateDstackControllerValues, generateDstackMonitoringValues} from './dstack-controller-values.js'
-import {ethereumDaRuntimeEnv, resolveEthereumDaSubmitterPolicy} from './ethereum-da-runtime.js'
+import {ETHEREUM_DA_DEFAULT_MAX_FEE_WEI, ethereumDaRuntimeEnv, renderEthereumDaFeeSpikeTiers, resolveEthereumDaSubmitterPolicy} from './ethereum-da-runtime.js'
 import {FRONTEND_COMMAND, FRONTEND_L1_UPSTREAM, frontendDepositEnv, reconcileFrontendConfig} from './frontend-deposit-config.js'
 import {
   resolveDogecoinKubernetesEndpoints,
@@ -260,6 +260,10 @@ function buildEthDaSubmitterPublishEnv(spec: DeploymentSpec): Record<string, str
   const env: Record<string, string> = {}
   addStringEnvIfDefined(env, 'DOGEOS_ETH_DA_SUBMITTER_PUBLISH__ALLOW_LIVENESS_BUDGET_OVERRIDE', publish.allowLivenessBudgetOverride)
   addStringEnvIfDefined(env, 'DOGEOS_ETH_DA_SUBMITTER_PUBLISH__BUDGET_WINDOW', publish.budgetWindow)
+  if (publish.feeSpikeTiers !== undefined) {
+    env.DOGEOS_ETH_DA_SUBMITTER_PUBLISH__FEE_SPIKE_TIERS = renderEthereumDaFeeSpikeTiers(publish.feeSpikeTiers)
+  }
+
   addStringEnvIfDefined(env, 'DOGEOS_ETH_DA_SUBMITTER_PUBLISH__HIGH_BACKLOG_THRESHOLD', publish.highBacklogThreshold)
   addStringEnvIfDefined(env, 'DOGEOS_ETH_DA_SUBMITTER_PUBLISH__MAX_BATCH_WAIT', publish.maxBatchWait)
   addStringEnvIfDefined(env, 'DOGEOS_ETH_DA_SUBMITTER_PUBLISH__MAX_BLOBS_PER_TX', publish.maxBlobsPerTx)
@@ -707,7 +711,10 @@ function generateEthDaSubmitterValues(spec: DeploymentSpec): string {
             finalizationDepth: 64,
             l2Confirmations: 1,
             l2RpcUrl: L2_RPC_ENDPOINT,
-            maxBlobBaseFeeWei: '50000000000',
+            // Hard caps have no time limit, so keep them far above any real spike (eth_da_submitter
+            // README, dogeos-core #1736); the fee-spike wait handles ordinary spikes.
+            maxBlobBaseFeeWei: ETHEREUM_DA_DEFAULT_MAX_FEE_WEI,
+            maxFeePerGasWei: ETHEREUM_DA_DEFAULT_MAX_FEE_WEI,
             submitterDbPath: '/app/data/submitter.sqlite',
             ...resolveEthereumDaSubmitterPolicy(getEthereumDaChain(spec), ethereumDa, ethereumDa.publish?.maxPendingBlobTxs).runtime,
           }),

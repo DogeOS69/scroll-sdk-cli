@@ -532,6 +532,12 @@ export interface EthereumDaConfig {
   publish?: {
     allowLivenessBudgetOverride?: boolean
     budgetWindow?: string
+    /**
+     * Fee-spike wait tiers (eth_da_submitter `publish.fee_spike_tiers`). Unset keeps the
+     * service default (3x/2h, 5x/4h, 10x/6h); `[]` turns the wait off, which the submitter
+     * README advises where the blob base fee sits near 1 wei (Sepolia, devnets).
+     */
+    feeSpikeTiers?: EthereumDaFeeSpikeTier[]
     highBacklogThreshold?: number
     maxBatchWait?: string
     maxBlobsPerTx?: number
@@ -542,6 +548,13 @@ export interface EthereumDaConfig {
   }
   /** eth_da_submitter lifecycle/store settings. */
   submitterDbPath?: string
+}
+
+export interface EthereumDaFeeSpikeTier {
+  /** Duration such as `2h`: how old the oldest ready batch may get before publishing anyway. */
+  maxWait: string
+  /** Fee ratio against the 24 h median that selects this tier; at least 2. */
+  minRatio: number
 }
 
 export interface EthereumDaBlobArchiveConfig {

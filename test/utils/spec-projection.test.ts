@@ -357,6 +357,40 @@ describe('spec intent through configuration and values projection', () => {
     expect(existing.configMaps.env.data.DOGEOS_ETH_DA_SUBMITTER_ETHEREUM__FINALIZATION_DEPTH).to.equal('123')
   })
 
+  it('defaults both submitter fee caps to 1000 gwei and leaves the fee-spike wait at the service default', () => {
+    const {data} = parseValues(fixture(), 'eth-da-submitter').configMaps.env
+    expect(data.DOGEOS_ETH_DA_SUBMITTER_ETHEREUM__MAX_BLOB_BASE_FEE_WEI).to.equal('1000000000000')
+    expect(data.DOGEOS_ETH_DA_SUBMITTER_ETHEREUM__MAX_FEE_PER_GAS_WEI).to.equal('1000000000000')
+    expect(data).not.to.have.property('DOGEOS_ETH_DA_SUBMITTER_PUBLISH__FEE_SPIKE_TIERS')
+  })
+
+  it('renders fee-spike tiers from the spec, including an empty list that turns the wait off', () => {
+    const spec = fixture()
+    spec.ethereumDa!.publish = {feeSpikeTiers: [{maxWait: '2h', minRatio: 5}, {maxWait: '6h', minRatio: 10}]}
+    expect(validateDeploymentSpec(spec).valid).to.equal(true)
+    expect(parseValues(spec, 'eth-da-submitter').configMaps.env.data.DOGEOS_ETH_DA_SUBMITTER_PUBLISH__FEE_SPIKE_TIERS)
+      .to.equal('[{min_ratio=5,max_wait="2h"},{min_ratio=10,max_wait="6h"}]')
+    spec.ethereumDa!.publish = {feeSpikeTiers: []}
+    expect(validateDeploymentSpec(spec).valid).to.equal(true)
+    expect(parseValues(spec, 'eth-da-submitter').configMaps.env.data.DOGEOS_ETH_DA_SUBMITTER_PUBLISH__FEE_SPIKE_TIERS).to.equal('[]')
+  })
+
+  it('rejects fee-spike tiers the submitter would refuse at start-up', () => {
+    const cases: Array<[unknown, string]> = [
+      ['3x', 'ethereumDa.publish.feeSpikeTiers'],
+      [[{maxWait: '2h', minRatio: 1}], 'ethereumDa.publish.feeSpikeTiers[0].minRatio'],
+      [[{maxWait: '', minRatio: 3}], 'ethereumDa.publish.feeSpikeTiers[0].maxWait'],
+      [[{maxWait: '2h', minRatio: 5}, {maxWait: '4h', minRatio: 5}], 'ethereumDa.publish.feeSpikeTiers[1].minRatio'],
+    ]
+    for (const [tiers, errorPath] of cases) {
+      const spec = fixture()
+      spec.ethereumDa!.publish = {feeSpikeTiers: tiers as any}
+      const result = validateDeploymentSpec(spec)
+      expect(result.valid, JSON.stringify(tiers)).to.equal(false)
+      expect(result.errors.map(error => error.path)).to.include(errorPath)
+    }
+  })
+
   it('applies the shared submitter DB fallback in both paths', () => {
     const spec = fixture()
     spec.ethereumDa!.submitterDbPath = '/data/shared.sqlite'

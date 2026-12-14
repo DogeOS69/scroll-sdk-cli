@@ -1,4 +1,4 @@
-import type {EthereumDaConfig} from '../types/deployment-spec.js'
+import type {EthereumDaConfig, EthereumDaFeeSpikeTier} from '../types/deployment-spec.js'
 
 /** Shared submitter settings carried by DeploymentSpec and doge-config. */
 export interface EthereumDaRuntimeConfig {
@@ -118,5 +118,47 @@ export function resolveEthereumDaSubmitterPolicy(
   return {
     maxPendingBlobTxs: maxPendingBlobTxs ?? (chain === undefined ? undefined : 10),
     runtime: chain === 'mainnet' ? {...runtime, confirmationDepth: 8, finalizationDepth: 8} : runtime,
+  }
+}
+
+/** Default hard fee caps for generated eth-da-submitter values: 1000 gwei for both (dogeos-core #1736). */
+export const ETHEREUM_DA_DEFAULT_MAX_FEE_WEI = '1000000000000'
+
+/** Renders tiers in the TOML inline form the submitter reads from `PUBLISH__FEE_SPIKE_TIERS`. */
+export function renderEthereumDaFeeSpikeTiers(tiers: readonly EthereumDaFeeSpikeTier[]): string {
+  return `[${tiers.map(tier => `{min_ratio=${tier.minRatio},max_wait=${JSON.stringify(tier.maxWait)}}`).join(',')}]`
+}
+
+/**
+ * Mirrors the submitter's start-up checks that need no duration parsing: each tier has
+ * min_ratio >= 2 and a non-empty max_wait, and min_ratio rises from tier to tier.
+ */
+export function validateEthereumDaFeeSpikeTiers(
+  tiers: unknown,
+  pushError: (path: string, message: string) => void,
+): void {
+  const path = 'ethereumDa.publish.feeSpikeTiers'
+  if (tiers === undefined) return
+  if (!Array.isArray(tiers)) {
+    pushError(path, `${path} must be a list of {minRatio, maxWait} entries ([] turns the wait off)`)
+    return
+  }
+
+  let previousRatio: number | undefined
+  for (const [index, tier] of tiers.entries()) {
+    const entryPath = `${path}[${index}]`
+    const minRatio = (tier as Partial<EthereumDaFeeSpikeTier> | null)?.minRatio
+    const maxWait = (tier as Partial<EthereumDaFeeSpikeTier> | null)?.maxWait
+    if (typeof minRatio !== 'number' || !Number.isSafeInteger(minRatio) || minRatio < 2) {
+      pushError(`${entryPath}.minRatio`, `${entryPath}.minRatio must be an integer of at least 2`)
+    } else if (previousRatio !== undefined && minRatio <= previousRatio) {
+      pushError(`${entryPath}.minRatio`, `${path} must rise in minRatio from one tier to the next`)
+    }
+
+    if (typeof maxWait !== 'string' || maxWait.trim() === '') {
+      pushError(`${entryPath}.maxWait`, `${entryPath}.maxWait must be a duration such as "2h"`)
+    }
+
+    if (typeof minRatio === 'number') previousRatio = minRatio
   }
 }
