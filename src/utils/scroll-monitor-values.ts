@@ -1,9 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Helm values are dynamic YAML mappings. */
 import {isDeepStrictEqual} from 'node:util'
 
+import type {EthereumDaFeeSpikeTier} from '../types/deployment-spec.js'
 import type {DogeConfig} from '../types/doge-config.js'
 import type {MonitoringConfig} from './monitoring-slack.js'
 
+import {ETHEREUM_DA_DEFAULT_FEE_SPIKE_MAX_WAIT_SECONDS, parseEthereumDaDurationSeconds} from './ethereum-da-runtime.js'
 import {resolveEthereumRpc} from './ethereum-rpc-secrets.js'
 import {grafanaAdminReference} from './grafana-admin.js'
 import {withScrapeJob} from './scrape-jobs.js'
@@ -134,6 +136,32 @@ export function reconcileScrollMonitorAlerts(values: any, alerts?: MonitoringCon
   }
 
   return changes
+}
+
+const FEE_SPIKE_ALERT = 'EthDAPublishBacklogStalled'
+
+/**
+ * EthDAPublishBacklogStalled stays quiet during a deliberate fee-spike wait no longer than
+ * feeSpikeMaxWaitSeconds, which must equal the longest submitter max_wait. Spec tiers set it;
+ * unset or empty tiers leave the values file alone (with no wait there is nothing to exempt).
+ */
+export function reconcileScrollMonitorFeeSpikeWait(
+  values: any,
+  tiers?: ReadonlyArray<Pick<EthereumDaFeeSpikeTier, 'maxWait'>>,
+): MonitorChange[] {
+  if (!tiers || tiers.length === 0) return []
+  const seconds = Math.ceil(Math.max(...tiers.map(tier => {
+    const parsed = parseEthereumDaDurationSeconds(String(tier.maxWait))
+    if (parsed === undefined) throw new Error(`ethereumDa.publish.feeSpikeTiers maxWait ${JSON.stringify(tier.maxWait)} is not a submitter duration`)
+    return parsed
+  })))
+  const timing = mapping(values.alertTiming, 'alertTiming')
+  const rules = mapping(timing.rules, 'alertTiming.rules')
+  const rule = mapping(rules[FEE_SPIKE_ALERT], `alertTiming.rules.${FEE_SPIKE_ALERT}`)
+  const current = rule.feeSpikeMaxWaitSeconds ?? ETHEREUM_DA_DEFAULT_FEE_SPIKE_MAX_WAIT_SECONDS
+  if (current === seconds) return []
+  values.alertTiming = {...timing, rules: {...rules, [FEE_SPIKE_ALERT]: {...rule, feeSpikeMaxWaitSeconds: seconds}}}
+  return [{key: `alertTiming.rules.${FEE_SPIKE_ALERT}.feeSpikeMaxWaitSeconds`, newValue: String(seconds), oldValue: String(current)}]
 }
 
 /**

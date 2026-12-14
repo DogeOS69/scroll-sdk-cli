@@ -14,13 +14,14 @@ import {fileURLToPath} from 'node:url'
 import type {DeploymentSpec} from '../../src/types/deployment-spec.js'
 import type {DogeConfig} from '../../src/types/doge-config.js'
 
-import PrepCharts, {applyConfigMapEnvValues, buildEthDaSubmitterPrepEnv} from '../../src/commands/setup/prep-charts.js'
+import PrepCharts, {applyConfigMapEnvValues, buildEthDaSubmitterPrepEnv, validateDogeConfigEthereumDaForPrep} from '../../src/commands/setup/prep-charts.js'
 import {ATTESTATION_SIGNER_DESCRIPTOR_SCHEMA} from '../../src/utils/attestation-signer-descriptor.js'
 import {generateAllConfigs, normalizeDeploymentSpec, validateDeploymentSpec} from '../../src/utils/deployment-spec-generator.js'
 import {dogeConfigToToml} from '../../src/utils/doge-config.js'
 import {resolveDogecoinKubernetesEndpoints} from '../../src/utils/kubernetes-endpoints.js'
 import {createPreparationPlan} from '../../src/utils/preparation-plan.js'
 import {resolveProofIntent} from '../../src/utils/proof-intent.js'
+import {reconcileScrollMonitorFeeSpikeWait} from '../../src/utils/scroll-monitor-values.js'
 import {resolveSpecProofStorage} from '../../src/utils/spec-proof-storage.js'
 import {generateValuesFiles} from '../../src/utils/values-generator.js'
 
@@ -381,6 +382,10 @@ describe('spec intent through configuration and values projection', () => {
       [[{maxWait: '2h', minRatio: 1}], 'ethereumDa.publish.feeSpikeTiers[0].minRatio'],
       [[{maxWait: '', minRatio: 3}], 'ethereumDa.publish.feeSpikeTiers[0].maxWait'],
       [[{maxWait: '2h', minRatio: 5}, {maxWait: '4h', minRatio: 5}], 'ethereumDa.publish.feeSpikeTiers[1].minRatio'],
+      [[{maxWait: '2 hours', minRatio: 3}], 'ethereumDa.publish.feeSpikeTiers[0].maxWait'],
+      [[{maxWait: '1h30m', minRatio: 3}], 'ethereumDa.publish.feeSpikeTiers[0].maxWait'],
+      [[{maxWait: '0h', minRatio: 3}], 'ethereumDa.publish.feeSpikeTiers[0].maxWait'],
+      [[{maxWait: '4h', minRatio: 3}, {maxWait: '90m', minRatio: 5}], 'ethereumDa.publish.feeSpikeTiers[1].maxWait'],
     ]
     for (const [tiers, errorPath] of cases) {
       const spec = fixture()
@@ -388,6 +393,32 @@ describe('spec intent through configuration and values projection', () => {
       const result = validateDeploymentSpec(spec)
       expect(result.valid, JSON.stringify(tiers)).to.equal(false)
       expect(result.errors.map(error => error.path)).to.include(errorPath)
+    }
+  })
+
+  it('keeps the backlog alert exemption equal to the longest spec fee-spike wait in both paths', () => {
+    const spec = fixture()
+    spec.ethereumDa!.publish = {feeSpikeTiers: [{maxWait: '90m', minRatio: 3}, {maxWait: '8h', minRatio: 10}]}
+    const monitor = yaml.load(generateValuesFiles(spec, 'alertTiming: {rules: {}}\n')['scroll-monitor-production.yaml']) as any
+    expect(monitor.alertTiming.rules.EthDAPublishBacklogStalled).to.deep.equal({feeSpikeMaxWaitSeconds: 28_800})
+
+    const doge = toml.parse(generateAllConfigs(spec)['doge-config.toml']) as any
+    expect(doge.ethereumDa.publish.feeSpikeTiers).to.deep.equal(spec.ethereumDa!.publish.feeSpikeTiers)
+    expect(() => validateDogeConfigEthereumDaForPrep(doge.ethereumDa)).not.to.throw()
+    const prepared: any = {alertTiming: {rules: {EthDAPublishBacklogStalled: {maxAgeSeconds: 7200}}}}
+    expect(reconcileScrollMonitorFeeSpikeWait(prepared, doge.ethereumDa.publish.feeSpikeTiers)).to.have.length(1)
+    expect(prepared.alertTiming.rules.EthDAPublishBacklogStalled).to.deep.equal({feeSpikeMaxWaitSeconds: 28_800, maxAgeSeconds: 7200})
+    expect(reconcileScrollMonitorFeeSpikeWait(prepared, doge.ethereumDa.publish.feeSpikeTiers)).to.deep.equal([])
+
+    expect(() => validateDogeConfigEthereumDaForPrep({...doge.ethereumDa, publish: {feeSpikeTiers: [{maxWait: '2 hours', minRatio: 3}]}}))
+      .to.throw('feeSpikeTiers[0].maxWait')
+  })
+
+  it('leaves the backlog alert exemption alone without spec tiers, with the wait off, or at the chart default', () => {
+    for (const tiers of [undefined, [], [{maxWait: '2h', minRatio: 3}, {maxWait: '6h', minRatio: 10}]]) {
+      const values: any = {}
+      expect(reconcileScrollMonitorFeeSpikeWait(values, tiers), JSON.stringify(tiers)).to.deep.equal([])
+      expect(values).to.deep.equal({})
     }
   })
 

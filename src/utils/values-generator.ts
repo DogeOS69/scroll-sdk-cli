@@ -46,7 +46,7 @@ import {
   resolveDogecoinKubernetesEndpoints,
 } from './kubernetes-endpoints.js'
 import {buildS3PublicBaseUrl} from './s3-archive.js'
-import {reconcileScrollMonitorCubesigner} from './scroll-monitor-values.js'
+import {reconcileScrollMonitorCubesigner, reconcileScrollMonitorFeeSpikeWait} from './scroll-monitor-values.js'
 import {resolveSpecAttestationSigners} from './spec-attestation-signers.js'
 import {resolveSpecProofStorage} from './spec-proof-storage.js'
 import {
@@ -374,6 +374,7 @@ export function generateValuesFiles(spec: DeploymentSpec, monitoringTemplate?: s
     const monitor = yaml.load(monitoringTemplate) as Record<string, any> ?? {}
     reconcileMonitoringSlack(monitor, normalizedSpec.monitoring)
     reconcileScrollMonitorCubesigner(monitor, normalizedSpec.bridge.cubesigner?.mode)
+    reconcileScrollMonitorFeeSpikeWait(monitor, normalizedSpec.ethereumDa?.publish?.feeSpikeTiers)
     files['scroll-monitor-production.yaml'] = yaml.dump(monitor, {lineWidth: -1, noRefs: true})
   }
 

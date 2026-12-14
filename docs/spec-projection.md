@@ -142,9 +142,17 @@ of `{minRatio, maxWait}` entries, for example
 `[{minRatio: 3, maxWait: 2h}, {minRatio: 5, maxWait: 4h}]`. Omitted, the
 service default applies (3x/2h, 5x/4h, 10x/6h). `[]` turns the wait off, as the
 README advises where the blob base fee sits near 1 wei (Sepolia, devnets).
-Validation requires `minRatio` of at least 2, rising from tier to tier, and a
-non-empty `maxWait`. Like the other publication settings, it is written by
-direct values generation.
+Validation mirrors the submitter's start-up checks: `minRatio` of at least 2 and
+rising from tier to tier, and `maxWait` a positive integer with an optional
+`ms`, `s`, `m` or `h` suffix (the submitter's duration form; `1h30m` is not
+accepted) that never shortens. Like the other publication settings, it is
+written by direct values generation.
+
+Non-empty tiers also set scroll-monitor's
+`alertTiming.rules.EthDAPublishBacklogStalled.feeSpikeMaxWaitSeconds` to the
+longest `maxWait`, in both the direct values path and chart preparation, so the
+backlog alert stays quiet for exactly as long as the submitter may wait. Unset
+or empty tiers leave that setting alone.
 
 Ethereum DA mainnet requires `publish.maxPendingBlobTxs: 10`,
 `confirmationDepth: 8` and `finalizationDepth: 8`. Omitted fields are filled in

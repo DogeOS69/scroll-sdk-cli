@@ -124,14 +124,29 @@ export function resolveEthereumDaSubmitterPolicy(
 /** Default hard fee caps for generated eth-da-submitter values: 1000 gwei for both (dogeos-core #1736). */
 export const ETHEREUM_DA_DEFAULT_MAX_FEE_WEI = '1000000000000'
 
+/** Longest max_wait of the submitter's default tiers (10x for 6 h); scroll-monitor ships the same value. */
+export const ETHEREUM_DA_DEFAULT_FEE_SPIKE_MAX_WAIT_SECONDS = 21_600
+
+/**
+ * Parses a submitter duration the way eth_da_submitter does (`parse_duration_field`): one integer
+ * with an optional `ms`, `s`, `m` or `h` suffix; no suffix means seconds. Returns seconds.
+ */
+export function parseEthereumDaDurationSeconds(value: string): number | undefined {
+  const match = /^(\d+)(ms|s|m|h)?$/.exec(value.trim())
+  if (!match) return undefined
+  const amount = Number(match[1])
+  const unit = match[2] ?? 's'
+  return amount * ({h: 3600, m: 60, ms: 0.001, s: 1} as const)[unit as 'h' | 'm' | 'ms' | 's']
+}
+
 /** Renders tiers in the TOML inline form the submitter reads from `PUBLISH__FEE_SPIKE_TIERS`. */
 export function renderEthereumDaFeeSpikeTiers(tiers: readonly EthereumDaFeeSpikeTier[]): string {
   return `[${tiers.map(tier => `{min_ratio=${tier.minRatio},max_wait=${JSON.stringify(tier.maxWait)}}`).join(',')}]`
 }
 
 /**
- * Mirrors the submitter's start-up checks that need no duration parsing: each tier has
- * min_ratio >= 2 and a non-empty max_wait, and min_ratio rises from tier to tier.
+ * Mirrors the submitter's start-up checks: each tier has min_ratio >= 2 and a positive max_wait
+ * in the submitter's duration form, min_ratio rises from tier to tier and max_wait never shortens.
  */
 export function validateEthereumDaFeeSpikeTiers(
   tiers: unknown,
@@ -145,6 +160,7 @@ export function validateEthereumDaFeeSpikeTiers(
   }
 
   let previousRatio: number | undefined
+  let previousWait: number | undefined
   for (const [index, tier] of tiers.entries()) {
     const entryPath = `${path}[${index}]`
     const minRatio = (tier as Partial<EthereumDaFeeSpikeTier> | null)?.minRatio
@@ -155,10 +171,14 @@ export function validateEthereumDaFeeSpikeTiers(
       pushError(`${entryPath}.minRatio`, `${path} must rise in minRatio from one tier to the next`)
     }
 
-    if (typeof maxWait !== 'string' || maxWait.trim() === '') {
-      pushError(`${entryPath}.maxWait`, `${entryPath}.maxWait must be a duration such as "2h"`)
+    const waitSeconds = typeof maxWait === 'string' ? parseEthereumDaDurationSeconds(maxWait) : undefined
+    if (waitSeconds === undefined || waitSeconds <= 0) {
+      pushError(`${entryPath}.maxWait`, `${entryPath}.maxWait must be a positive integer with an optional ms, s, m or h suffix, such as "2h"`)
+    } else if (previousWait !== undefined && waitSeconds < previousWait) {
+      pushError(`${entryPath}.maxWait`, `${path} must not shorten maxWait from one tier to the next`)
     }
 
     if (typeof minRatio === 'number') previousRatio = minRatio
+    if (waitSeconds !== undefined) previousWait = waitSeconds
   }
 }
