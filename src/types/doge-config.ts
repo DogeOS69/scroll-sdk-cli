@@ -194,6 +194,7 @@ export interface DogeConfig {
     publish?: {
       allowLivenessBudgetOverride?: boolean | string
       budgetWindow?: string
+      feeSpikeTiers?: Array<{maxWait: string; minRatio: number}>
       highBacklogThreshold?: number | string
       maxBatchWait?: string
       maxBlobsPerTx?: number | string

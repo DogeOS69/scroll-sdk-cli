@@ -1,4 +1,4 @@
-import type {EthereumDaConfig} from '../types/deployment-spec.js'
+import type {EthereumDaConfig, EthereumDaFeeSpikeTier} from '../types/deployment-spec.js'
 
 /** Shared submitter settings carried by DeploymentSpec and doge-config. */
 export interface EthereumDaRuntimeConfig {
@@ -118,5 +118,68 @@ export function resolveEthereumDaSubmitterPolicy(
   return {
     maxPendingBlobTxs: maxPendingBlobTxs ?? (chain === undefined ? undefined : 10),
     runtime: chain === 'mainnet' ? {...runtime, confirmationDepth: 8, finalizationDepth: 8} : runtime,
+  }
+}
+
+/** Default hard fee caps for generated eth-da-submitter values: 1000 gwei for both (dogeos-core #1736). */
+export const ETHEREUM_DA_DEFAULT_MAX_FEE_WEI = '1000000000000'
+
+/** Longest max_wait of the submitter's default tiers (10x for 6 h); scroll-monitor ships the same value. */
+export const ETHEREUM_DA_DEFAULT_FEE_SPIKE_MAX_WAIT_SECONDS = 21_600
+
+/**
+ * Parses a submitter duration the way eth_da_submitter does (`parse_duration_field`): one integer
+ * with an optional `ms`, `s`, `m` or `h` suffix; no suffix means seconds. The integer must fit
+ * the submitter's u64. Returns seconds.
+ */
+export function parseEthereumDaDurationSeconds(value: string): number | undefined {
+  const match = /^(\d+)(ms|s|m|h)?$/.exec(value.trim())
+  if (!match || BigInt(match[1]) > 18_446_744_073_709_551_615n) return undefined
+  const amount = Number(match[1])
+  const unit = match[2] ?? 's'
+  return amount * ({h: 3600, m: 60, ms: 0.001, s: 1} as const)[unit as 'h' | 'm' | 'ms' | 's']
+}
+
+/** Renders tiers in the TOML inline form the submitter reads from `PUBLISH__FEE_SPIKE_TIERS`. */
+export function renderEthereumDaFeeSpikeTiers(tiers: readonly EthereumDaFeeSpikeTier[]): string {
+  return `[${tiers.map(tier => `{min_ratio=${tier.minRatio},max_wait=${JSON.stringify(tier.maxWait)}}`).join(',')}]`
+}
+
+/**
+ * Mirrors the submitter's start-up checks: each tier has min_ratio >= 2 and a positive max_wait
+ * in the submitter's duration form, min_ratio rises from tier to tier and max_wait never shortens.
+ */
+export function validateEthereumDaFeeSpikeTiers(
+  tiers: unknown,
+  pushError: (path: string, message: string) => void,
+): void {
+  const path = 'ethereumDa.publish.feeSpikeTiers'
+  if (tiers === undefined) return
+  if (!Array.isArray(tiers)) {
+    pushError(path, `${path} must be a list of {minRatio, maxWait} entries ([] turns the wait off)`)
+    return
+  }
+
+  let previousRatio: number | undefined
+  let previousWait: number | undefined
+  for (const [index, tier] of tiers.entries()) {
+    const entryPath = `${path}[${index}]`
+    const minRatio = (tier as Partial<EthereumDaFeeSpikeTier> | null)?.minRatio
+    const maxWait = (tier as Partial<EthereumDaFeeSpikeTier> | null)?.maxWait
+    if (typeof minRatio !== 'number' || !Number.isSafeInteger(minRatio) || minRatio < 2) {
+      pushError(`${entryPath}.minRatio`, `${entryPath}.minRatio must be an integer of at least 2`)
+    } else if (previousRatio !== undefined && minRatio <= previousRatio) {
+      pushError(`${entryPath}.minRatio`, `${path} must rise in minRatio from one tier to the next`)
+    }
+
+    const waitSeconds = typeof maxWait === 'string' ? parseEthereumDaDurationSeconds(maxWait) : undefined
+    if (waitSeconds === undefined || waitSeconds <= 0) {
+      pushError(`${entryPath}.maxWait`, `${entryPath}.maxWait must be a quoted duration: a positive integer with an optional ms, s, m or h suffix, such as "2h"`)
+    } else if (previousWait !== undefined && waitSeconds < previousWait) {
+      pushError(`${entryPath}.maxWait`, `${path} must not shorten maxWait from one tier to the next`)
+    }
+
+    if (typeof minRatio === 'number') previousRatio = minRatio
+    if (waitSeconds !== undefined) previousWait = waitSeconds
   }
 }

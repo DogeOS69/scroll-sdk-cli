@@ -10,6 +10,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import {isDeepStrictEqual} from 'node:util'
 
+import type {EthereumDaFeeSpikeTier} from '../../types/deployment-spec.js'
 import type { DogeConfig } from '../../types/doge-config.js'
 import type {DstackControllerConfig} from '../../types/dstack-controller.js'
 
@@ -37,7 +38,7 @@ import {DSTACK_CONTROLLER_VALUES_FILE, DSTACK_MONITORING_VALUES_FILE, generateDs
 import {dstackServerConfigChecksum, readDstackCredentials} from '../../utils/dstack-credentials.js'
 import {readDstackControllerConfig} from '../../utils/dstack-database.js'
 import {verifyDstackAcmCertificate} from '../../utils/dstack-internal-tls.js'
-import {ETH_DA_SUBMITTER_RETIRED_ENV, type EthereumDaRuntimeConfig, RETIRED_CUTOVER_STATE_ROOT_MESSAGE, ethDaCutoverEnvProblems, ethereumDaMainnetPolicyErrors, ethereumDaRuntimeEnv, resolveEthereumDaSubmitterPolicy} from '../../utils/ethereum-da-runtime.js'
+import {ETH_DA_SUBMITTER_RETIRED_ENV, type EthereumDaRuntimeConfig, RETIRED_CUTOVER_STATE_ROOT_MESSAGE, ethDaCutoverEnvProblems, ethereumDaMainnetPolicyErrors, ethereumDaRuntimeEnv, renderEthereumDaFeeSpikeTiers, resolveEthereumDaSubmitterPolicy, validateEthereumDaFeeSpikeTiers} from '../../utils/ethereum-da-runtime.js'
 import {ETHEREUM_RPC_KEYS, proofCoordinatorRpcKeys, readEthereumRpcSecretStore, reconcileEthereumRpcSecrets} from '../../utils/ethereum-rpc-secrets.js'
 import {projectExistingAlbDirectory, projectSharedAlbValues, readExistingAlbSpec, suppressExistingAlbIngress, validateExistingAlb} from '../../utils/existing-alb.js'
 import {feeOracleLiveCapProblems, feeOracleValuesEnv} from '../../utils/fee-oracle-live-policy.js'
@@ -71,7 +72,7 @@ import {reconcileDeploymentIngresses} from '../../utils/public-service-ingress.j
 import {archiveRetiredGethValues} from '../../utils/retired-geth.js'
 import {archiveRetiredServiceFiles, stripRetiredServiceConfig} from '../../utils/retired-services.js'
 import { DOGECOIN_MAINNET_BLOB_ARCHIVE_REQUIRED, buildS3PublicBaseUrl, buildS3PublicPrefixUrl, s3ArchivePublicBaseUrlFindings } from '../../utils/s3-archive.js'
-import {reconcileScrollMonitorAlerts, reconcileScrollMonitorAttestationSigner, reconcileScrollMonitorBalances, reconcileScrollMonitorCubesigner, reconcileScrollMonitorGrafana} from '../../utils/scroll-monitor-values.js'
+import {reconcileScrollMonitorAlerts, reconcileScrollMonitorAttestationSigner, reconcileScrollMonitorBalances, reconcileScrollMonitorCubesigner, reconcileScrollMonitorFeeSpikeWait, reconcileScrollMonitorGrafana} from '../../utils/scroll-monitor-values.js'
 import {CUBESIGNER_REQUEST_CONTRACT_SEQUENCING_CONSENT_V5, CUBESIGNER_REQUEST_CONTRACT_V3, cubesignerRequestContract, sequencerSeedKind, usesSequencingTwoOfTwo} from '../../utils/sequencing-two-of-two.js'
 import {validateServiceNetworkPolicy} from '../../utils/service-network-policy.js'
 import {
@@ -626,6 +627,7 @@ export function buildEthDaSubmitterPrepEnv(input: {
   batch?: Pick<NonNullable<NonNullable<DogeConfig['ethereumDa']>['batch']>, 'cutover'> | undefined
   chain?: NonNullable<DogeConfig['ethereumDa']>['chain']
   ethereumRpcUrl: string | undefined
+  feeSpikeTiers?: readonly EthereumDaFeeSpikeTier[]
   l2RpcUrl: string | undefined
   l2StartBlockNumber?: number | string | undefined
   maxPendingBlobTxs?: number | string
@@ -646,6 +648,9 @@ export function buildEthDaSubmitterPrepEnv(input: {
     DOGEOS_ETH_DA_SUBMITTER_PROTOCOL_CONTEXT_JSON: '/app/protocol_context.json',
     DOGEOS_ETH_DA_SUBMITTER_PUBLISH__MAX_PENDING_BLOB_TXS: optionalConfigString(policy.maxPendingBlobTxs),
     ...ethereumDaRuntimeEnv(policy.runtime),
+  }
+  if (input.feeSpikeTiers !== undefined) {
+    env.DOGEOS_ETH_DA_SUBMITTER_PUBLISH__FEE_SPIKE_TIERS = renderEthereumDaFeeSpikeTiers(input.feeSpikeTiers)
   }
 
   const {batch} = input
@@ -853,6 +858,7 @@ export function validateDogeConfigEthereumDaForPrep(ethereumDa: DogeConfig['ethe
   const publish = ethereumDa?.publish
   if (publish) {
     validateOptionalNonEmptyStringConfig(errors, 'ethereumDa.publish.budgetWindow', publish.budgetWindow)
+    validateEthereumDaFeeSpikeTiers(publish.feeSpikeTiers, (_path, message) => errors.push(message))
     validateOptionalIntegerConfig(errors, 'ethereumDa.publish.highBacklogThreshold', publish.highBacklogThreshold, 1, 'a positive integer')
     validateOptionalNonEmptyStringConfig(errors, 'ethereumDa.publish.maxBatchWait', publish.maxBatchWait)
     validateOptionalIntegerConfig(errors, 'ethereumDa.publish.maxBlobsPerTx', publish.maxBlobsPerTx, 1, 'a positive integer')
@@ -2695,8 +2701,12 @@ export default class SetupPrepCharts extends Command {
         const grafanaChanges = [...reconcileScrollMonitorGrafana(productionYaml, this.dogeConfig.grafana), ...reconcileMonitoringSlack(productionYaml, this.dogeConfig.monitoring)]
         changes.push(...grafanaChanges)
         if (grafanaChanges.length > 0) updated = true
+        // Also checked here because the eth-da-submitter values file, which checks them first, may be absent.
+        const feeSpikeTierErrors: string[] = []
+        validateEthereumDaFeeSpikeTiers(this.dogeConfig.ethereumDa?.publish?.feeSpikeTiers, (_path, message) => feeSpikeTierErrors.push(message))
+        if (feeSpikeTierErrors.length > 0) this.error(feeSpikeTierErrors.join('\n'))
         const monitorChanges = reconcileMonitoringStatusPage(productionYaml, this.dogeConfig.monitoring)
-        monitorChanges.push(...reconcileScrollMonitorAlerts(productionYaml, this.dogeConfig.monitoring?.alerts), ...reconcileScrollMonitorAttestationSigner(productionYaml, this.dogeConfig.monitoring?.attestationSigner), ...reconcileScrollMonitorBalances(productionYaml, {
+        monitorChanges.push(...reconcileScrollMonitorAlerts(productionYaml, this.dogeConfig.monitoring?.alerts), ...reconcileScrollMonitorFeeSpikeWait(productionYaml, this.dogeConfig.ethereumDa?.publish?.feeSpikeTiers), ...reconcileScrollMonitorAttestationSigner(productionYaml, this.dogeConfig.monitoring?.attestationSigner), ...reconcileScrollMonitorBalances(productionYaml, {
           dogeConfig: this.dogeConfig,
           l2ChainId: configuredL2ChainId,
           l2RpcUrl: this.getConfigValue('general.L2_RPC_ENDPOINT'),
@@ -3195,6 +3205,7 @@ export default class SetupPrepCharts extends Command {
           batch: this.dogeConfig.ethereumDa?.batch,
           chain: this.dogeConfig.ethereumDa?.chain ?? (String(this.dogeConfig.ethereumDa?.chainId) === '1' ? 'mainnet' : undefined),
           ethereumRpcUrl: this.getConfigValue("ethereumDa.submitterRpcUrl"),
+          feeSpikeTiers: this.dogeConfig.ethereumDa?.publish?.feeSpikeTiers,
           l2RpcUrl: this.getConfigValue("general.L2_RPC_ENDPOINT"),
           l2StartBlockNumber: this.dogeConfig.ethereumDa?.l2StartBlockNumber,
           maxPendingBlobTxs: this.dogeConfig.ethereumDa?.publish?.maxPendingBlobTxs,
