@@ -2701,6 +2701,10 @@ export default class SetupPrepCharts extends Command {
         const grafanaChanges = [...reconcileScrollMonitorGrafana(productionYaml, this.dogeConfig.grafana), ...reconcileMonitoringSlack(productionYaml, this.dogeConfig.monitoring)]
         changes.push(...grafanaChanges)
         if (grafanaChanges.length > 0) updated = true
+        // Also checked here because the eth-da-submitter values file, which checks them first, may be absent.
+        const feeSpikeTierErrors: string[] = []
+        validateEthereumDaFeeSpikeTiers(this.dogeConfig.ethereumDa?.publish?.feeSpikeTiers, (_path, message) => feeSpikeTierErrors.push(message))
+        if (feeSpikeTierErrors.length > 0) this.error(feeSpikeTierErrors.join('\n'))
         const monitorChanges = reconcileMonitoringStatusPage(productionYaml, this.dogeConfig.monitoring)
         monitorChanges.push(...reconcileScrollMonitorAlerts(productionYaml, this.dogeConfig.monitoring?.alerts), ...reconcileScrollMonitorFeeSpikeWait(productionYaml, this.dogeConfig.ethereumDa?.publish?.feeSpikeTiers), ...reconcileScrollMonitorAttestationSigner(productionYaml, this.dogeConfig.monitoring?.attestationSigner), ...reconcileScrollMonitorBalances(productionYaml, {
           dogeConfig: this.dogeConfig,
