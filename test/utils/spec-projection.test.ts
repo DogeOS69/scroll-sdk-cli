@@ -385,6 +385,8 @@ describe('spec intent through configuration and values projection', () => {
       [[{maxWait: '2 hours', minRatio: 3}], 'ethereumDa.publish.feeSpikeTiers[0].maxWait'],
       [[{maxWait: '1h30m', minRatio: 3}], 'ethereumDa.publish.feeSpikeTiers[0].maxWait'],
       [[{maxWait: '0h', minRatio: 3}], 'ethereumDa.publish.feeSpikeTiers[0].maxWait'],
+      [[{maxWait: '18446744073709551616s', minRatio: 3}], 'ethereumDa.publish.feeSpikeTiers[0].maxWait'],
+      [[{maxWait: 7200, minRatio: 3}], 'ethereumDa.publish.feeSpikeTiers[0].maxWait'],
       [[{maxWait: '4h', minRatio: 3}, {maxWait: '90m', minRatio: 5}], 'ethereumDa.publish.feeSpikeTiers[1].maxWait'],
     ]
     for (const [tiers, errorPath] of cases) {

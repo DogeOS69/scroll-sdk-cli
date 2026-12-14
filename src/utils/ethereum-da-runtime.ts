@@ -129,11 +129,12 @@ export const ETHEREUM_DA_DEFAULT_FEE_SPIKE_MAX_WAIT_SECONDS = 21_600
 
 /**
  * Parses a submitter duration the way eth_da_submitter does (`parse_duration_field`): one integer
- * with an optional `ms`, `s`, `m` or `h` suffix; no suffix means seconds. Returns seconds.
+ * with an optional `ms`, `s`, `m` or `h` suffix; no suffix means seconds. The integer must fit
+ * the submitter's u64. Returns seconds.
  */
 export function parseEthereumDaDurationSeconds(value: string): number | undefined {
   const match = /^(\d+)(ms|s|m|h)?$/.exec(value.trim())
-  if (!match) return undefined
+  if (!match || BigInt(match[1]) > 18_446_744_073_709_551_615n) return undefined
   const amount = Number(match[1])
   const unit = match[2] ?? 's'
   return amount * ({h: 3600, m: 60, ms: 0.001, s: 1} as const)[unit as 'h' | 'm' | 'ms' | 's']
@@ -173,7 +174,7 @@ export function validateEthereumDaFeeSpikeTiers(
 
     const waitSeconds = typeof maxWait === 'string' ? parseEthereumDaDurationSeconds(maxWait) : undefined
     if (waitSeconds === undefined || waitSeconds <= 0) {
-      pushError(`${entryPath}.maxWait`, `${entryPath}.maxWait must be a positive integer with an optional ms, s, m or h suffix, such as "2h"`)
+      pushError(`${entryPath}.maxWait`, `${entryPath}.maxWait must be a quoted duration: a positive integer with an optional ms, s, m or h suffix, such as "2h"`)
     } else if (previousWait !== undefined && waitSeconds < previousWait) {
       pushError(`${entryPath}.maxWait`, `${path} must not shorten maxWait from one tier to the next`)
     }

@@ -10,6 +10,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import {isDeepStrictEqual} from 'node:util'
 
+import type {EthereumDaFeeSpikeTier} from '../../types/deployment-spec.js'
 import type { DogeConfig } from '../../types/doge-config.js'
 import type {DstackControllerConfig} from '../../types/dstack-controller.js'
 
@@ -37,7 +38,7 @@ import {DSTACK_CONTROLLER_VALUES_FILE, DSTACK_MONITORING_VALUES_FILE, generateDs
 import {dstackServerConfigChecksum, readDstackCredentials} from '../../utils/dstack-credentials.js'
 import {readDstackControllerConfig} from '../../utils/dstack-database.js'
 import {verifyDstackAcmCertificate} from '../../utils/dstack-internal-tls.js'
-import {ETH_DA_SUBMITTER_RETIRED_ENV, type EthereumDaRuntimeConfig, RETIRED_CUTOVER_STATE_ROOT_MESSAGE, ethDaCutoverEnvProblems, ethereumDaMainnetPolicyErrors, ethereumDaRuntimeEnv, resolveEthereumDaSubmitterPolicy, validateEthereumDaFeeSpikeTiers} from '../../utils/ethereum-da-runtime.js'
+import {ETH_DA_SUBMITTER_RETIRED_ENV, type EthereumDaRuntimeConfig, RETIRED_CUTOVER_STATE_ROOT_MESSAGE, ethDaCutoverEnvProblems, ethereumDaMainnetPolicyErrors, ethereumDaRuntimeEnv, renderEthereumDaFeeSpikeTiers, resolveEthereumDaSubmitterPolicy, validateEthereumDaFeeSpikeTiers} from '../../utils/ethereum-da-runtime.js'
 import {ETHEREUM_RPC_KEYS, proofCoordinatorRpcKeys, readEthereumRpcSecretStore, reconcileEthereumRpcSecrets} from '../../utils/ethereum-rpc-secrets.js'
 import {projectExistingAlbDirectory, projectSharedAlbValues, readExistingAlbSpec, suppressExistingAlbIngress, validateExistingAlb} from '../../utils/existing-alb.js'
 import {feeOracleLiveCapProblems, feeOracleValuesEnv} from '../../utils/fee-oracle-live-policy.js'
@@ -626,6 +627,7 @@ export function buildEthDaSubmitterPrepEnv(input: {
   batch?: Pick<NonNullable<NonNullable<DogeConfig['ethereumDa']>['batch']>, 'cutover'> | undefined
   chain?: NonNullable<DogeConfig['ethereumDa']>['chain']
   ethereumRpcUrl: string | undefined
+  feeSpikeTiers?: readonly EthereumDaFeeSpikeTier[]
   l2RpcUrl: string | undefined
   l2StartBlockNumber?: number | string | undefined
   maxPendingBlobTxs?: number | string
@@ -646,6 +648,9 @@ export function buildEthDaSubmitterPrepEnv(input: {
     DOGEOS_ETH_DA_SUBMITTER_PROTOCOL_CONTEXT_JSON: '/app/protocol_context.json',
     DOGEOS_ETH_DA_SUBMITTER_PUBLISH__MAX_PENDING_BLOB_TXS: optionalConfigString(policy.maxPendingBlobTxs),
     ...ethereumDaRuntimeEnv(policy.runtime),
+  }
+  if (input.feeSpikeTiers !== undefined) {
+    env.DOGEOS_ETH_DA_SUBMITTER_PUBLISH__FEE_SPIKE_TIERS = renderEthereumDaFeeSpikeTiers(input.feeSpikeTiers)
   }
 
   const {batch} = input
@@ -3196,6 +3201,7 @@ export default class SetupPrepCharts extends Command {
           batch: this.dogeConfig.ethereumDa?.batch,
           chain: this.dogeConfig.ethereumDa?.chain ?? (String(this.dogeConfig.ethereumDa?.chainId) === '1' ? 'mainnet' : undefined),
           ethereumRpcUrl: this.getConfigValue("ethereumDa.submitterRpcUrl"),
+          feeSpikeTiers: this.dogeConfig.ethereumDa?.publish?.feeSpikeTiers,
           l2RpcUrl: this.getConfigValue("general.L2_RPC_ENDPOINT"),
           l2StartBlockNumber: this.dogeConfig.ethereumDa?.l2StartBlockNumber,
           maxPendingBlobTxs: this.dogeConfig.ethereumDa?.publish?.maxPendingBlobTxs,

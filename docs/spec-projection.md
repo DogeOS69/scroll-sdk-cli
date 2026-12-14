@@ -139,14 +139,16 @@ ordinary spikes to the fee-spike wait.
 
 `publish.feeSpikeTiers` sets that wait (`PUBLISH__FEE_SPIKE_TIERS`) as a list
 of `{minRatio, maxWait}` entries, for example
-`[{minRatio: 3, maxWait: 2h}, {minRatio: 5, maxWait: 4h}]`. Omitted, the
-service default applies (3x/2h, 5x/4h, 10x/6h). `[]` turns the wait off, as the
+`[{minRatio: 3, maxWait: 2h}, {minRatio: 5, maxWait: 4h}]`. Omitted, the CLI
+writes nothing, so the service default (3x/2h, 5x/4h, 10x/6h) applies unless
+the values file already sets the variable; removing the field later does not
+clear a value written earlier. `[]` turns the wait off, as the
 README advises where the blob base fee sits near 1 wei (Sepolia, devnets).
 Validation mirrors the submitter's start-up checks: `minRatio` of at least 2 and
 rising from tier to tier, and `maxWait` a positive integer with an optional
 `ms`, `s`, `m` or `h` suffix (the submitter's duration form; `1h30m` is not
-accepted) that never shortens. Like the other publication settings, it is
-written by direct values generation.
+accepted) that never shortens. Direct values generation and chart preparation
+both write it.
 
 Non-empty tiers also set scroll-monitor's
 `alertTiming.rules.EthDAPublishBacklogStalled.feeSpikeMaxWaitSeconds` to the

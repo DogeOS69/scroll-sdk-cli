@@ -753,6 +753,16 @@ describe('setup prep-charts eth-da-submitter updates', () => {
     expect(buildEthDaSubmitterPrepEnv({...input, chain: 'sepolia'}).DOGEOS_ETH_DA_SUBMITTER_PUBLISH__MAX_PENDING_BLOB_TXS).to.equal(undefined)
   })
 
+  it('writes doge-config fee-spike tiers so the submitter matches the backlog alert', () => {
+    const input = {ethereumRpcUrl: 'https://eth.example.invalid', l2RpcUrl: 'http://l2-rpc:8545'}
+    expect(buildEthDaSubmitterPrepEnv(input)).not.to.have.property('DOGEOS_ETH_DA_SUBMITTER_PUBLISH__FEE_SPIKE_TIERS')
+    expect(buildEthDaSubmitterPrepEnv({...input, feeSpikeTiers: [{maxWait: '90m', minRatio: 3}, {maxWait: '12h', minRatio: 10}]}).DOGEOS_ETH_DA_SUBMITTER_PUBLISH__FEE_SPIKE_TIERS)
+      .to.equal('[{min_ratio=3,max_wait="90m"},{min_ratio=10,max_wait="12h"}]')
+    const values: any = {configMaps: {env: {data: {DOGEOS_ETH_DA_SUBMITTER_PUBLISH__FEE_SPIKE_TIERS: '[{min_ratio=3,max_wait="2h"}]'}}}}
+    applyConfigMapEnvValues(values, buildEthDaSubmitterPrepEnv({...input, feeSpikeTiers: []}))
+    expect(values.configMaps.env.data.DOGEOS_ETH_DA_SUBMITTER_PUBLISH__FEE_SPIKE_TIERS).to.equal('[]')
+  })
+
   for (const field of ['confirmationDepth', 'finalizationDepth', 'publish.maxPendingBlobTxs'] as const) {
     it(`rejects conflicting mainnet ${field} before chart preparation`, () => {
       const config: any = {chain: 'mainnet', confirmationDepth: 8, finalizationDepth: 8, publish: {maxPendingBlobTxs: 10}}
