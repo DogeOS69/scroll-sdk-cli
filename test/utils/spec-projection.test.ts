@@ -15,7 +15,7 @@ import type {DeploymentSpec} from '../../src/types/deployment-spec.js'
 import type {DogeConfig} from '../../src/types/doge-config.js'
 
 import PrepCharts, {applyConfigMapEnvValues, buildEthDaSubmitterPrepEnv, validateDogeConfigEthereumDaForPrep} from '../../src/commands/setup/prep-charts.js'
-import {ATTESTATION_SIGNER_DESCRIPTOR_SCHEMA} from '../../src/utils/attestation-signer-descriptor.js'
+import {ATTESTATION_SIGNER_DESCRIPTOR_SCHEMA, SIGNER_TRANSPORT_AUTH_SUITE} from '../../src/utils/attestation-signer-descriptor.js'
 import {generateAllConfigs, normalizeDeploymentSpec, validateDeploymentSpec} from '../../src/utils/deployment-spec-generator.js'
 import {dogeConfigToToml} from '../../src/utils/doge-config.js'
 import {resolveDogecoinKubernetesEndpoints} from '../../src/utils/kubernetes-endpoints.js'
@@ -24,6 +24,7 @@ import {resolveProofIntent} from '../../src/utils/proof-intent.js'
 import {reconcileScrollMonitorFeeSpikeWait} from '../../src/utils/scroll-monitor-values.js'
 import {resolveSpecProofStorage} from '../../src/utils/spec-proof-storage.js'
 import {generateValuesFiles} from '../../src/utils/values-generator.js'
+import {mldsaPublicKey} from '../helpers/transport-keys.js'
 
 const cliRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -493,12 +494,12 @@ describe('spec intent through configuration and values projection', () => {
     try {
       const spec = fixture()
       const publicKey = () => {const key = createECDH('secp256k1'); key.generateKeys(); return key.getPublicKey('hex', 'compressed')}
-      spec.bridge.attestation = {signers: ['partner-c', 'partner-a'].map(name => ({attestationPubkey: publicKey(), name, transportPubkey: publicKey()})), threshold: 1}
+      spec.bridge.attestation = {signers: ['partner-c', 'partner-a'].map(name => ({attestationPubkey: publicKey(), name, transportMldsaPubkey: mldsaPublicKey(), transportPubkey: publicKey()})), threshold: 1}
       fs.writeFileSync(path.join(root, 'intent.yaml'), yaml.dump(spec))
       command('setup', 'generate-from-spec', '--spec', 'intent.yaml', '--json')
       fs.mkdirSync(path.join(root, 'descriptors'))
       for (const id of ['partner-a', 'partner-b', 'partner-c']) {
-        fs.writeFileSync(path.join(root, 'descriptors', `${id}.json`), JSON.stringify({id, network: 'testnet', publicKey: spec.bridge.attestation.signers.find(signer => signer.name === id)?.attestationPubkey ?? publicKey(), schema: ATTESTATION_SIGNER_DESCRIPTOR_SCHEMA, transportPubkey: spec.bridge.attestation.signers.find(signer => signer.name === id)?.transportPubkey ?? publicKey()}))
+        fs.writeFileSync(path.join(root, 'descriptors', `${id}.json`), JSON.stringify({id, network: 'testnet', publicKey: spec.bridge.attestation.signers.find(signer => signer.name === id)?.attestationPubkey ?? publicKey(), schema: ATTESTATION_SIGNER_DESCRIPTOR_SCHEMA, transportAuthSuite: SIGNER_TRANSPORT_AUTH_SUITE, transportMldsaPubkey: spec.bridge.attestation.signers.find(signer => signer.name === id)?.transportMldsaPubkey ?? mldsaPublicKey(), transportPubkey: spec.bridge.attestation.signers.find(signer => signer.name === id)?.transportPubkey ?? publicKey()}))
       }
 
       command('setup', 'attestation-signer', '--json')

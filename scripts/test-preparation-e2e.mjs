@@ -119,7 +119,7 @@ spec.bridge.cubesigner.publicKey = new bitcore.PrivateKey(null, bitcore.Networks
 spec.bridge.recovery.timelock = 999999;
 delete spec.bridge.seedString;
 spec.bridge.confirmationsRequired = 2;
-spec.bridge.attestation.signers = Array.from({length: 3}, (_, index) => ({name: `partner-${index}`, attestationPubkey: new bitcore.PrivateKey().toPublicKey().toString(), transportPubkey: new bitcore.PrivateKey().toPublicKey().toString()}));
+spec.bridge.attestation.signers = Array.from({length: 3}, (_, index) => ({name: `partner-${index}`, attestationPubkey: new bitcore.PrivateKey().toPublicKey().toString(), transportPubkey: new bitcore.PrivateKey().toPublicKey().toString(), transportMldsaPubkey: crypto.randomBytes(1952).toString('hex')}));
 spec.bridge.attestation.threshold = 2;
 const image = 'dogeos69/bridge-genesis-tools@sha256:27e646fd5d9c340926df82f47f7d352fd5333de4e6178c5a8c56aa9637769262';
 fs.writeFileSync(root + '/vast-key', 'NONFUNCTIONAL_TEST_VAST_KEY');

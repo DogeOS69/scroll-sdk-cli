@@ -26,11 +26,18 @@ export function frontendHistoryEnv(): Record<string, string> {
   }
 }
 
-/** Only deployment identity is projected; polling, storage and resources remain values policy. */
+/**
+ * Only deployment identity is projected; polling, storage and resources remain values policy.
+ * The CLI deploys fresh openings only, so it declares `fresh_genesis`, which the service has
+ * required with no default since dogeos-core #2055. A reopening that carries state sets
+ * `upgrade_genesis` and its snapshot bundle by hand (see the chart README).
+ */
+export const HISTORY_FRESH_OPENING = 'fresh_genesis'
+
 export function historyConfig(network: string, startHeight: number) {
   if (!['dogecoin', 'mainnet', 'regtest', 'testnet'].includes(network)) throw new Error('bridgeHistory requires a valid Dogecoin network')
   if (!Number.isSafeInteger(startHeight) || startHeight < 0) throw new Error('bridgeHistory requires a non-negative dogecoinIndexerStartHeight')
-  return {dogecoin_indexer: {start_height: startHeight}, network: network === 'dogecoin' ? 'mainnet' : network}
+  return {dogecoin_indexer: {start_height: startHeight}, network: network === 'dogecoin' ? 'mainnet' : network, opening_kind: HISTORY_FRESH_OPENING}
 }
 
 /**

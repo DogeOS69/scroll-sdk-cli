@@ -124,6 +124,8 @@ export interface TsoSignerEntry {
   /** Exactly one role today; a list so one key can later serve two scripts. */
   roles: Array<'Attestation' | 'Correctness'>
   signatureMode: 'ecdsa' | 'shadowfork_sentinel'
+  /** ML-DSA-65 transport key; set with transportPubkey (dogeos-core #2018). */
+  transportMldsaPubkey?: string
   transportPubkey?: string
   /** Push delivery only. */
   uri?: string
@@ -198,8 +200,15 @@ export function buildFrontendExternalUrlUpdates(
  * stays retired. The Correctness (CubeSigner) entry is always rebuilt.
  */
 export function mergeTsoSigners(existing: unknown[], built: TsoSignerEntry[]): TsoSignerEntry[] {
-  const kept = (existing as TsoSignerEntry[]).filter(entry => entry?.roles?.includes('Attestation')).map(entry => ({...entry, network: canonicalDogecoinNetwork(entry.network)}))
-  const attestation = kept.length > 0 ? kept : built.filter(item => item.roles.includes('Attestation'))
+  const builtAttestation = built.filter(item => item.roles.includes('Attestation'))
+  // Migration to the hybrid transport suite (dogeos-core #2018): an entry from
+  // before it has no ML-DSA key, so take the re-imported descriptor's entry for
+  // the same attestation key, which carries the new transport pair. An entry
+  // with no re-imported descriptor stays as it is, and the WP chart refuses it.
+  const migrate = (entry: TsoSignerEntry) => entry.transportMldsaPubkey ? entry
+    : builtAttestation.find(item => item.publicKeyOverride.toLowerCase() === String(entry.publicKeyOverride ?? '').toLowerCase()) ?? entry
+  const kept = (existing as TsoSignerEntry[]).filter(entry => entry?.roles?.includes('Attestation')).map(entry => migrate({...entry, network: canonicalDogecoinNetwork(entry.network)}))
+  const attestation = kept.length > 0 ? kept : builtAttestation
   return [...built.filter(item => !item.roles.includes('Attestation')), ...attestation]
 }
 
@@ -248,6 +257,7 @@ export function buildTsoSigners(config: Pick<DogeConfig, 'attestationSigner' | '
     publicKeyOverride: signer.publicKey,
     roles: ['Attestation'],
     signatureMode: 'ecdsa',
+    transportMldsaPubkey: signer.transportMldsaPubkey,
     transportPubkey: signer.transportPubkey,
   }))
   return [...teeSigners, ...attestationSigners]
@@ -2877,12 +2887,14 @@ export default class SetupPrepCharts extends Command {
           // start_block stays operator-owned after the first run, as the WP's indexer start is.
           l2: {start_block: chain.l2.start_block, ...productionYaml.config?.l2, message_queue_address: chain.l2.message_queue_address, rpc_url: chain.l2.rpc_url},
           network: config.network,
+          // An operator's upgrade_genesis declaration for a reopening survives.
+          opening_kind: productionYaml.config?.opening_kind || config.opening_kind,
         }
         productionYaml.enableServiceLinks = false
         ensureNamedSecretRef(productionYaml, `${HISTORY_SERVICE}-secret-env`, changes)
         if (before !== JSON.stringify(productionYaml)) {
           updated = true
-          changes.push({key: 'history config', newValue: 'deployment network, indexer boundary, Ethereum inbox and L2 indexer', oldValue: 'previous configuration'})
+          changes.push({key: 'history config', newValue: 'deployment network, opening kind, indexer boundary, Ethereum inbox and L2 indexer', oldValue: 'previous configuration'})
         }
       }
       else if (chartName === 'l1-interface') {

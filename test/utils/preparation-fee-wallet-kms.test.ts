@@ -21,6 +21,7 @@ import {prepareSequencerKms, productionSequencer} from '../../src/utils/preparat
 import {sequencingAddress} from '../../src/utils/sequencing-two-of-two.js'
 import {mergeWithdrawalManagedDeploymentBlock} from '../../src/utils/withdrawal-config.js'
 import {reconcileWithdrawalSignerValues, withdrawalFeeKms} from '../../src/utils/withdrawal-signers.js'
+import {mldsaPublicKey} from '../helpers/transport-keys.js'
 
 const secp256k1Der = () => generateKeyPairSync('ec', {namedCurve: 'secp256k1'}).publicKey.export({format: 'der', type: 'spki'}).toString('base64')
 
@@ -70,7 +71,7 @@ describe('production fee wallet in AWS KMS', () => {
     originalFeeKey = process.env.DOGECOIN_FEE_WALLET_KEY
     delete process.env.DOGECOIN_FEE_WALLET_KEY
     const publicKey = new bitcore.PrivateKey().toPublicKey().toString()
-    spec = {bridge: {attestation: {signers: [{attestationPubkey: new bitcore.PrivateKey().toPublicKey().toString(), name: 'partner-a', transportPubkey: new bitcore.PrivateKey().toPublicKey().toString()}], threshold: 1}, confirmationsRequired: 6, cubesigner: {publicKey}, recovery: {publicKeys: [publicKey, new bitcore.PrivateKey().toPublicKey().toString()], threshold: 2, timelock: 300_000}}, contracts: {feeVaultDogeRecipientAddress: new bitcore.Address(Buffer.alloc(20, 1), bitcore.Networks.testnet, 'pubkeyhash').toString()}, dogecoin: {network: 'testnet'}, images: {services: {withdrawalProcessor: {tag: 'v0.3.0-beta.10'}}}, infrastructure: {aws: {accountId: account, eksClusterName: 'cluster', region, roles: {withdrawalProcessor: `arn:aws:iam::${account}:role/external-wp`}, workloadIdentity: 'irsa'}, namespace: 'test', provider: 'aws'}, metadata: {name: 'test'}, preparation: {bridge: {image: `dogeos69/bridge-genesis-tools@sha256:${'a'.repeat(64)}`, mode: 'production', production: {ethereumAnchor: {blockTag: 'finalized'}, feeWalletKms: {action: 'reuse', keyId: feeArn}, funding: 'external', sequencerKms: {action: 'reuse', keyId: sequencerArn}}}, proofMaterials: {mode: 'existing'}}} as DeploymentSpec
+    spec = {bridge: {attestation: {signers: [{attestationPubkey: new bitcore.PrivateKey().toPublicKey().toString(), name: 'partner-a', transportMldsaPubkey: mldsaPublicKey(), transportPubkey: new bitcore.PrivateKey().toPublicKey().toString()}], threshold: 1}, confirmationsRequired: 6, cubesigner: {publicKey}, recovery: {publicKeys: [publicKey, new bitcore.PrivateKey().toPublicKey().toString()], threshold: 2, timelock: 300_000}}, contracts: {feeVaultDogeRecipientAddress: new bitcore.Address(Buffer.alloc(20, 1), bitcore.Networks.testnet, 'pubkeyhash').toString()}, dogecoin: {network: 'testnet'}, images: {services: {withdrawalProcessor: {tag: 'v0.3.0-beta.10'}}}, infrastructure: {aws: {accountId: account, eksClusterName: 'cluster', region, roles: {withdrawalProcessor: `arn:aws:iam::${account}:role/external-wp`}, workloadIdentity: 'irsa'}, namespace: 'test', provider: 'aws'}, metadata: {name: 'test'}, preparation: {bridge: {image: `dogeos69/bridge-genesis-tools@sha256:${'a'.repeat(64)}`, mode: 'production', production: {ethereumAnchor: {blockTag: 'finalized'}, feeWalletKms: {action: 'reuse', keyId: feeArn}, funding: 'external', sequencerKms: {action: 'reuse', keyId: sequencerArn}}}, proofMaterials: {mode: 'existing'}}} as DeploymentSpec
   })
   afterEach(() => {
     fs.rmSync(root, {force: true, recursive: true})

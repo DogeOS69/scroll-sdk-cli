@@ -291,7 +291,7 @@ export class SignerInitCommand extends Command {
           this.log(chalk.green(`Descriptor written to ${descriptorFile} — send THIS file to the bridge operator.`))
           this.log(chalk.green('Next: send the descriptor to the bridge operator. Start the signer after receiving the canonical post-genesis policy bundle.'))
         } else {
-          this.log(chalk.yellow('Next: generate the transport key with attestation_signer, save its `--print-identity` line to a file, and re-run signer init with --identity <file> to write descriptor.json.'))
+          this.log(chalk.yellow(`Next: generate the transport key with \`attestation_signer generate-transport-key <file>\` (mount it at ${TRANSPORT_KEY_CONTAINER_PATH}), save its \`--print-identity\` line to a file, and re-run signer init with --identity <file> to write descriptor.json.`))
         }
       }
     } catch (error) {

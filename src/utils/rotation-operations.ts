@@ -25,7 +25,7 @@ export const runTool: Run = (command, args, cwd, env) => execFileSync(command, a
  * no-op, and a key already registered with another transport key (or the
  * reverse, or another role/delivery/network) is an error.
  */
-const REGISTRATION_FIELDS = ['delivery', 'network', 'publicKeyOverride', 'roles', 'signatureMode', 'transportPubkey'].join(',')
+const REGISTRATION_FIELDS = ['delivery', 'network', 'publicKeyOverride', 'roles', 'signatureMode', 'transportMldsaPubkey', 'transportPubkey'].join(',')
 
 export function mergeRotationSigners(existing: unknown, rotation: RotationExport): {added: string[]; signers: any[]} {
   if (!Array.isArray(existing)) throw new Error(`${WP_VALUES_FILE} has no tsoSigners list`)
@@ -33,9 +33,11 @@ export function mergeRotationSigners(existing: unknown, rotation: RotationExport
   const network = canonicalDogecoinNetwork(rotation.network)
   const added: string[] = []
   for (const signer of rotationSigners(rotation)) {
-    const matches = signers.filter((entry: any) => String(entry?.publicKeyOverride ?? '').toLowerCase() === signer.public_key || String(entry?.transportPubkey ?? '').toLowerCase() === signer.transport_pubkey)
+    // The WP refuses a pull signer without its ML-DSA-65 transport key (dogeos-core #2018).
+    if (!signer.transport_mldsa_pubkey) throw new Error(`Signer ${signer.label} (${signer.public_key}) has no transport_mldsa_pubkey in the rotation export; the WP needs it for every pull signer since dogeos-core #2018. Re-export the proposal from a portal that records each signer's ML-DSA-65 transport key; nothing was written`)
+    const matches = signers.filter((entry: any) => String(entry?.publicKeyOverride ?? '').toLowerCase() === signer.public_key || String(entry?.transportPubkey ?? '').toLowerCase() === signer.transport_pubkey || String(entry?.transportMldsaPubkey ?? '').toLowerCase() === signer.transport_mldsa_pubkey)
     if (matches.length === 0) {
-      signers.push({delivery: 'pull', network, publicKeyOverride: signer.public_key, roles: ['Attestation'], signatureMode: 'ecdsa', transportPubkey: signer.transport_pubkey})
+      signers.push({delivery: 'pull', network, publicKeyOverride: signer.public_key, roles: ['Attestation'], signatureMode: 'ecdsa', transportMldsaPubkey: signer.transport_mldsa_pubkey, transportPubkey: signer.transport_pubkey})
       added.push(signer.public_key)
       continue
     }
@@ -43,9 +45,10 @@ export function mergeRotationSigners(existing: unknown, rotation: RotationExport
     // An existing entry must be exactly the registration this command would add.
     const same = (entry: any) => Object.keys(entry).sort().join(',') === REGISTRATION_FIELDS
       && String(entry.publicKeyOverride).toLowerCase() === signer.public_key && String(entry.transportPubkey).toLowerCase() === signer.transport_pubkey
+      && String(entry.transportMldsaPubkey).toLowerCase() === signer.transport_mldsa_pubkey
       && entry.delivery === 'pull' && entry.network === network && entry.signatureMode === 'ecdsa'
       && Array.isArray(entry.roles) && entry.roles.length === 1 && entry.roles[0] === 'Attestation'
-    if (matches.length > 1 || !same(matches[0])) throw new Error(`Signer ${signer.label} (${signer.public_key}) conflicts with an existing tsoSigners entry (another transport key, public key, role, network, signature mode or field); nothing was written`)
+    if (matches.length > 1 || !same(matches[0])) throw new Error(`Signer ${signer.label} (${signer.public_key}) conflicts with an existing tsoSigners entry (another transport key, public key, role, network, signature mode or field, or an entry from before the ML-DSA-65 transport key); nothing was written`)
   }
 
   return {added, signers}

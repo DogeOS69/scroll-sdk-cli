@@ -14,6 +14,7 @@ import {normalizeDeploymentSpec} from '../../src/utils/deployment-spec-generator
 import {ALB_SERVICES, projectExistingAlbDirectory, validateExistingAlbSdk} from '../../src/utils/existing-alb.js'
 import {loadSdkTemplateFiles, mergeBootstrapValues} from '../../src/utils/spec-bootstrap.js'
 import {generateValuesFiles} from '../../src/utils/values-generator.js'
+import {mldsaPublicKey} from '../helpers/transport-keys.js'
 
 // The mainnet starter leaves the Reth release for the operator to select.
 function selectFixtureRethRelease(spec: DeploymentSpec): void {
@@ -55,6 +56,7 @@ describe('paired SDK deployment starters', () => {
     for (const signer of spec.bridge.attestation.signers ?? []) {
       signer.attestationPubkey = new bitcore.PrivateKey().toPublicKey().toString()
       signer.transportPubkey = new bitcore.PrivateKey().toPublicKey().toString()
+      signer.transportMldsaPubkey = mldsaPublicKey()
     }
 
     validateExistingAlbSdk(sdk, spec)

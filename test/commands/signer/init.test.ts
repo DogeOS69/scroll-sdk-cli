@@ -7,10 +7,11 @@ import path from 'node:path'
 
 import { renderSignerReleasePins } from '../../../src/commands/signer/init.js'
 import { deriveCompressedSecp256k1PublicKeyFromSpkiDer } from '../../../src/utils/attestation-kms.js'
-import { ATTESTATION_SIGNER_DESCRIPTOR_SCHEMA } from '../../../src/utils/attestation-signer-descriptor.js'
+import { ATTESTATION_SIGNER_DESCRIPTOR_SCHEMA, SIGNER_TRANSPORT_AUTH_SUITE } from '../../../src/utils/attestation-signer-descriptor.js'
 
 // 2G: any valid compressed key distinct from the generated signing key.
 const TRANSPORT_PUBKEY = '02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5'
+const TRANSPORT = {transportAuthSuite: SIGNER_TRANSPORT_AUTH_SUITE, transportMldsaPubkey: 'a1'.repeat(1952), transportPubkey: TRANSPORT_PUBKEY}
 
 describe('signer init release pins', () => {
   it('renders the complete fail-closed production release identity', () => {
@@ -141,7 +142,7 @@ describe('signer init descriptor', () => {
     const wif = /ATTESTATION_SIGNER_WIF=(\S+)/.exec(fs.readFileSync(path.join(out, 'attestation-signer.env'), 'utf8'))![1]
     const {default: bitcore} = await import('bitcore-lib-doge')
     const publicKey = bitcore.PrivateKey.fromWIF(wif).toPublicKey().toString().toLowerCase()
-    const identity = {network: 'testnet', publicKey, schema: ATTESTATION_SIGNER_DESCRIPTOR_SCHEMA, transportPubkey: TRANSPORT_PUBKEY}
+    const identity = {network: 'testnet', publicKey, schema: ATTESTATION_SIGNER_DESCRIPTOR_SCHEMA, ...TRANSPORT}
     const identityFile = path.join(root, 'identity.json')
 
     fs.writeFileSync(identityFile, JSON.stringify({...identity, network: 'mainnet'}))
@@ -216,7 +217,7 @@ describe('signer init KMS onboarding', () => {
       const env = fs.readFileSync(envFile, 'utf8')
       expect(env).to.include(`ATTESTATION_SIGNER_KMS_EXPECTED_SIGNER_ID=${publicKey}`)
       const identityFile = path.join(root, 'identity.json')
-      fs.writeFileSync(identityFile, JSON.stringify({network: 'testnet', publicKey, schema: ATTESTATION_SIGNER_DESCRIPTOR_SCHEMA, transportPubkey: TRANSPORT_PUBKEY}))
+      fs.writeFileSync(identityFile, JSON.stringify({network: 'testnet', publicKey, schema: ATTESTATION_SIGNER_DESCRIPTOR_SCHEMA, ...TRANSPORT}))
 
       const callsBefore = awsCalls().length
       // The second pass reuses the recorded backend even with only --identity.
@@ -225,7 +226,7 @@ describe('signer init KMS onboarding', () => {
       expect(newCalls).to.have.length(1)
       expect(newCalls[0]).to.match(/^kms get-public-key --key-id arn:aws:kms:us-east-1:123456789012:key\/existing --region us-east-1/)
       expect(fs.readFileSync(envFile, 'utf8')).to.equal(env)
-      expect(JSON.parse(fs.readFileSync(path.join(out, 'descriptor.json'), 'utf8'))).to.deep.equal({id: 'partner-k', network: 'testnet', publicKey, schema: ATTESTATION_SIGNER_DESCRIPTOR_SCHEMA, transportPubkey: TRANSPORT_PUBKEY})
+      expect(JSON.parse(fs.readFileSync(path.join(out, 'descriptor.json'), 'utf8'))).to.deep.equal({id: 'partner-k', network: 'testnet', publicKey, schema: ATTESTATION_SIGNER_DESCRIPTOR_SCHEMA, ...TRANSPORT})
     })
   }
 })

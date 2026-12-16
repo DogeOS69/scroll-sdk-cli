@@ -14,7 +14,8 @@ import {type RotateKeyStatus, type RotationExport, assertDeploymentIdentity, ass
 import {BRIDGE_FUNDING_MARKER_HEX, assertIntentMatches, existingIntentReport, mergeRotationSigners, onlineCheck, registerRotation, sendRotation} from '../../src/utils/rotation-operations.js'
 import {WP_VALUES_FILE, parseLastPolls} from '../../src/utils/tso-signer-polls.js'
 
-// The governance portal's export goldens (dogeos-gov-portal #125, vectors/rotation-export/).
+// The governance portal's export goldens (dogeos-gov-portal #125, vectors/rotation-export/), with a
+// shape-only transport_mldsa_pubkey per signer that the portal does not export yet (dogeos-core #2018).
 const fixture = (name: string) => JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '../fixtures/rotation-export', name), 'utf8'))
 const GOLDEN = fixture('mainnet-example.json')
 const EXACT_CUTOFF = fixture('mainnet-example-exact-cutoff.json')
@@ -29,7 +30,7 @@ function status(rotation: RotationExport, change: Partial<RotateKeyStatus> = {})
   }
 }
 
-const entry = (signer: {public_key: string; transport_pubkey: string}) => ({delivery: 'pull', network: 'mainnet', publicKeyOverride: signer.public_key, roles: ['Attestation'], signatureMode: 'ecdsa', transportPubkey: signer.transport_pubkey})
+const entry = (signer: {public_key: string; transport_mldsa_pubkey?: string; transport_pubkey: string}) => ({delivery: 'pull', network: 'mainnet', publicKeyOverride: signer.public_key, roles: ['Attestation'], signatureMode: 'ecdsa', transportMldsaPubkey: signer.transport_mldsa_pubkey, transportPubkey: signer.transport_pubkey})
 const metrics = (entries: [string, number][]) => ['# HELP tso_core_signer_last_poll_timestamp_seconds x', '# TYPE tso_core_signer_last_poll_timestamp_seconds gauge',
   ...entries.map(([pubkey, at]) => `tso_core_signer_last_poll_timestamp_seconds{signer_pubkey="${pubkey}"} ${at}`), 'tso_core_other_metric 1'].join('\n')
 
@@ -105,6 +106,9 @@ describe('bridge rotation export validation', () => {
     ['transport key equal to its public key', v => {v.target.signers[1].transport_pubkey = v.target.signers[1].public_key}, "is a signer's public key"],
     ['transport key equal to another signer public key', v => {v.target.signers[1].transport_pubkey = v.current.signers[0].public_key}, "is a signer's public key"],
     ['transport key shared by two public keys', v => {v.target.signers[0].transport_pubkey = v.current.signers[0].transport_pubkey}, 'same transport key'],
+    ['ML-DSA transport key length', v => {v.target.signers[0].transport_mldsa_pubkey = v.target.signers[0].transport_mldsa_pubkey.slice(2)}, 'ML-DSA-65 transport key'],
+    ['ML-DSA transport key encoding', v => {v.target.signers[0].transport_mldsa_pubkey = `zz${v.target.signers[0].transport_mldsa_pubkey.slice(2)}`}, 'ML-DSA-65 transport key'],
+    ['ML-DSA transport key shared by two public keys', v => {v.target.signers[0].transport_mldsa_pubkey = v.current.signers[0].transport_mldsa_pubkey}, 'same ML-DSA-65 transport key'],
     ['p2sh address', v => {v.target.p2sh_address = GOLDEN.bridge_json.p2sh_address.replace('A', 'B')}, 'p2sh_address'],
     ['grace null with a stated request grace', v => {v.grace_blocks = null}, 'grace_blocks'],
     ['request grace null with a stated grace', v => {v.wp_rotate_key_request.grace_blocks = null}, 'grace_blocks'],
@@ -195,6 +199,22 @@ describe('bridge rotation export: null grace, regtest and kept signers', () => {
     assertTransportKeys([...GOLDEN.current.signers, ...GOLDEN.target.signers, kept])
     expect(() => assertTransportKeys([...GOLDEN.current.signers, ...GOLDEN.target.signers, {...kept, transport_pubkey: GOLDEN.target.signers[0].transport_pubkey}])).to.throw('same transport key')
     expect(() => assertTransportKeys([...GOLDEN.current.signers, ...GOLDEN.target.signers, {...kept, transport_pubkey: key()}])).to.throw('different transport key in the other set')
+  })
+
+  it('lets a kept signer carry the same ML-DSA-65 transport key, but not a different or missing one', () => {
+    const kept = GOLDEN.current.signers[0]
+    expect(() => assertTransportKeys([...GOLDEN.current.signers, ...GOLDEN.target.signers, {...kept, transport_mldsa_pubkey: 'ab'.repeat(1952)}])).to.throw('different ML-DSA-65 transport key in the other set')
+    const withoutMldsa = {...kept}
+    delete withoutMldsa.transport_mldsa_pubkey
+    expect(() => assertTransportKeys([...GOLDEN.current.signers, ...GOLDEN.target.signers, withoutMldsa])).to.throw('different ML-DSA-65 transport key in the other set')
+  })
+
+  it('reads an export without ML-DSA-65 transport keys, but refuses to register its signers', () => {
+    const value = golden()
+    for (const signer of [...value.current.signers, ...value.target.signers]) delete signer.transport_mldsa_pubkey
+    const rotation = validateRotationExport(value)
+    expect(rotation.target.signers[0]).not.to.have.property('transport_mldsa_pubkey')
+    expect(() => mergeRotationSigners([], rotation)).to.throw('has no transport_mldsa_pubkey')
   })
 })
 
@@ -353,6 +373,11 @@ describe('bridge rotation register', () => {
     expect(fs.readFileSync(path.join(root, WP_VALUES_FILE), 'utf8')).to.equal(before)
     // The same transport key on another public key is a conflict too.
     expect(() => mergeRotationSigners([{...entry(rotation.target.signers[0]), publicKeyOverride: key()}], rotation)).to.throw('conflicts')
+    // So is the same ML-DSA-65 transport key on another public key, and an entry from before that key.
+    expect(() => mergeRotationSigners([{...entry(rotation.target.signers[0]), publicKeyOverride: key(), transportPubkey: key()}], rotation)).to.throw('conflicts')
+    const legacy: Partial<ReturnType<typeof entry>> = entry(rotation.target.signers[0])
+    delete legacy.transportMldsaPubkey
+    expect(() => mergeRotationSigners([legacy], rotation)).to.throw('before the ML-DSA-65 transport key')
 
     const clean = setup(rotation, [correctness, ...rotation.current.signers.map(signer => entry(signer))])
     const failing = (command: string, args: string[]) => {

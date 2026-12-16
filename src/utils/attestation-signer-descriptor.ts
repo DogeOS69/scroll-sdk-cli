@@ -6,8 +6,10 @@
  *
  * The descriptor is the signer's `--print-identity` JSON plus a stable id:
  * the network, the compressed secp256k1 attestation public key that enters
- * the bridge redeem script, and the compressed secp256k1 transport public key
- * that authenticates the signer's requests to the TSO. Signers dial out to
+ * the bridge redeem script, and the transport identity that authenticates
+ * the signer's requests to the TSO: a compressed secp256k1 key and an
+ * ML-DSA-65 key under one fixed suite (dogeos-core #2018 requires both
+ * signatures on every public /signer/* request). Signers dial out to
  * the TSO, so the descriptor carries no endpoint. How the signer is hosted is
  * the operator's concern and never appears here.
  */
@@ -17,7 +19,13 @@ import { isIP } from 'node:net'
 
 const { PublicKey } = bitcore
 
-export const ATTESTATION_SIGNER_DESCRIPTOR_SCHEMA = 'dogeos/attestation-signer-descriptor/v1'
+export const ATTESTATION_SIGNER_DESCRIPTOR_SCHEMA = 'dogeos/attestation-signer-descriptor/v2'
+/** The schema Core emitted before the hybrid transport suite; it has no ML-DSA key. */
+const LEGACY_DESCRIPTOR_SCHEMA = 'dogeos/attestation-signer-descriptor/v1'
+/** The only transport authentication suite Core accepts. */
+export const SIGNER_TRANSPORT_AUTH_SUITE = 'dogeos-signer-auth-v1-secp256k1-ml-dsa-65'
+/** An ML-DSA-65 public key is 1952 bytes. */
+export const MLDSA65_PUBLIC_KEY_HEX_LENGTH = 3904
 
 export const ATTESTATION_SIGNER_NETWORKS = ['mainnet', 'regtest', 'testnet'] as const
 
@@ -27,6 +35,9 @@ export interface AttestationSignerIdentity {
   /** Compressed secp256k1 attestation public key, 66 hex chars starting 02/03. */
   publicKey: string
   schema: typeof ATTESTATION_SIGNER_DESCRIPTOR_SCHEMA
+  transportAuthSuite: typeof SIGNER_TRANSPORT_AUTH_SUITE
+  /** ML-DSA-65 transport public key, 3904 lowercase hex chars. */
+  transportMldsaPubkey: string
   /** Compressed secp256k1 transport public key, 66 hex chars starting 02/03. */
   transportPubkey: string
 }
@@ -59,6 +70,16 @@ export function assertCompressedSecp256k1PublicKey(value: string, source: string
 
   if (roundTrip !== normalized) {
     throw new Error(`${source}: publicKey is not a valid secp256k1 point (does not round-trip: parsed as ${roundTrip})`)
+  }
+
+  return normalized
+}
+
+/** Shape check of an ML-DSA-65 public key; Core checks it again when it parses it. */
+export function assertMldsa65PublicKey(value: string, source: string): string {
+  const normalized = value.trim().toLowerCase()
+  if (normalized.length !== MLDSA65_PUBLIC_KEY_HEX_LENGTH || !/^[\da-f]+$/.test(normalized)) {
+    throw new Error(`${source}: must be an ML-DSA-65 public key (${MLDSA65_PUBLIC_KEY_HEX_LENGTH} hex chars, the transportMldsaPubkey that attestation_signer --print-identity prints)`)
   }
 
   return normalized
@@ -121,11 +142,15 @@ export function validateAttestationSignerIdentity(raw: unknown, source: string):
   }
 
   const value = raw as Record<string, unknown>
+  if (value.schema === LEGACY_DESCRIPTOR_SCHEMA) {
+    throw new Error(`${source}: ${LEGACY_DESCRIPTOR_SCHEMA} has no ML-DSA-65 transport key, which the TSO requires since dogeos-core #2018. Generate a new transport key with \`attestation_signer generate-transport-key\` and export ${ATTESTATION_SIGNER_DESCRIPTOR_SCHEMA} with --print-identity`)
+  }
+
   if (value.schema !== ATTESTATION_SIGNER_DESCRIPTOR_SCHEMA) {
     throw new Error(`${source}: schema must be ${ATTESTATION_SIGNER_DESCRIPTOR_SCHEMA} (got ${JSON.stringify(value.schema)})`)
   }
 
-  for (const field of ['network', 'publicKey', 'transportPubkey'] as const) {
+  for (const field of ['network', 'publicKey', 'transportAuthSuite', 'transportMldsaPubkey', 'transportPubkey'] as const) {
     if (typeof value[field] !== 'string' || value[field].trim() === '') {
       throw new Error(`${source}: ${field} must be a non-empty string`)
     }
@@ -142,10 +167,17 @@ export function validateAttestationSignerIdentity(raw: unknown, source: string):
     throw new Error(`${source}: transportPubkey must differ from publicKey; the transport key is separate from the signing key`)
   }
 
+  if (value.transportAuthSuite !== SIGNER_TRANSPORT_AUTH_SUITE) {
+    throw new Error(`${source}: transportAuthSuite must be ${SIGNER_TRANSPORT_AUTH_SUITE} (got ${JSON.stringify(value.transportAuthSuite)})`)
+  }
+
+  const transportMldsaPubkey = assertMldsa65PublicKey(value.transportMldsaPubkey as string, `${source} transportMldsaPubkey`)
   return {
     network: network as AttestationSignerIdentity['network'],
     publicKey,
     schema: ATTESTATION_SIGNER_DESCRIPTOR_SCHEMA,
+    transportAuthSuite: SIGNER_TRANSPORT_AUTH_SUITE,
+    transportMldsaPubkey,
     transportPubkey,
   }
 }

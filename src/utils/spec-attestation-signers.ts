@@ -1,11 +1,11 @@
 import type {DeploymentSpec} from '../types/deployment-spec.js'
 
-import {assertCompressedSecp256k1PublicKey} from './attestation-signer-descriptor.js'
+import {assertCompressedSecp256k1PublicKey, assertMldsa65PublicKey} from './attestation-signer-descriptor.js'
 
 /** The spec declares public identities; no partner file, credential or RPC is needed. */
 export function resolveSpecAttestationSigners(spec: DeploymentSpec) {
   const entries = spec.bridge?.attestation?.signers
-  if (!Array.isArray(entries) || entries.length === 0) throw new Error('bridge.attestation.signers must contain at least one signer with name, attestationPubkey and transportPubkey')
+  if (!Array.isArray(entries) || entries.length === 0) throw new Error('bridge.attestation.signers must contain at least one signer with name, attestationPubkey, transportPubkey and transportMldsaPubkey')
   const names = new Set<string>()
   const keys = new Set<string>()
   const external = entries.map((entry, index) => {
@@ -21,7 +21,13 @@ export function resolveSpecAttestationSigners(spec: DeploymentSpec) {
       return key
     }
 
-    return {id: entry.name, publicKey: readKey('attestationPubkey'), transportPubkey: readKey('transportPubkey')}
+    const publicKey = readKey('attestationPubkey')
+    const transportPubkey = readKey('transportPubkey')
+    if (typeof entry.transportMldsaPubkey !== 'string') throw new Error(`${source}.transportMldsaPubkey must be the signer's ML-DSA-65 transport public key (dogeos-core #2018)`)
+    const transportMldsaPubkey = assertMldsa65PublicKey(entry.transportMldsaPubkey, `${source}.transportMldsaPubkey`)
+    if (keys.has(transportMldsaPubkey)) throw new Error(`${source}.transportMldsaPubkey: every transport key must be distinct across all signers`)
+    keys.add(transportMldsaPubkey)
+    return {id: entry.name, publicKey, transportMldsaPubkey, transportPubkey}
   })
   const activeSignerIds = external.map(signer => signer.id)
   const {threshold} = spec.bridge.attestation

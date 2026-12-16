@@ -385,6 +385,7 @@ bridge:
       - name: partner-a
         attestationPubkey: REPLACE_WITH_PARTNER_A_ATTESTATION_PUBLIC_KEY
         transportPubkey: REPLACE_WITH_PARTNER_A_TRANSPORT_PUBLIC_KEY
+        transportMldsaPubkey: REPLACE_WITH_PARTNER_A_ML_DSA_65_TRANSPORT_PUBLIC_KEY
       # Add one entry per approved signer.
     threshold: 1
   cubesigner:

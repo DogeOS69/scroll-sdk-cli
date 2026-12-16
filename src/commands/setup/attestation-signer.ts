@@ -23,7 +23,7 @@ function positiveInteger(raw: string | undefined, fallback: number, name: string
 }
 
 export class AttestationSignerCommand extends Command {
-  static description = 'Import signer-init descriptors from partner-operated attestation-signers and select the bootstrap bridge keyset. This command consumes only the attestation and transport public keys and never provisions keys, deployments, or network probes. Signers dial out to the TSO, so no signer endpoint is imported. Current dogeos-core runtime preflight occurs after partners install the post-genesis canonical-context bundle.'
+  static description = 'Import signer-init descriptors from partner-operated attestation-signers and select the bootstrap bridge keyset. This command consumes only the attestation and transport (secp256k1 and ML-DSA-65) public keys and never provisions keys, deployments, or network probes. Signers dial out to the TSO, so no signer endpoint is imported. Current dogeos-core runtime preflight occurs after partners install the post-genesis canonical-context bundle.'
 
   static examples = [
     '$ scrollsdk setup attestation-signer --descriptor partner-a.json --descriptor partner-b.json --descriptor ours.json --threshold 2',
@@ -72,6 +72,7 @@ export class AttestationSignerCommand extends Command {
         external: descriptors.map(descriptor => ({
           id: descriptor.id,
           publicKey: descriptor.publicKey,
+          transportMldsaPubkey: descriptor.transportMldsaPubkey,
           transportPubkey: descriptor.transportPubkey,
         })),
         mode: 'external',
@@ -119,7 +120,7 @@ export class AttestationSignerCommand extends Command {
     const pubkeys = new Set<string>()
     for (const descriptor of descriptors) {
       if (ids.has(descriptor.id)) throw new Error(`duplicate signer id across descriptors: ${descriptor.id}`)
-      for (const key of [descriptor.publicKey, descriptor.transportPubkey]) {
+      for (const key of [descriptor.publicKey, descriptor.transportPubkey, descriptor.transportMldsaPubkey]) {
         if (pubkeys.has(key)) throw new Error(`duplicate public key across descriptors (${descriptor.id}); every signer must hold its own attestation and transport keys`)
         pubkeys.add(key)
       }

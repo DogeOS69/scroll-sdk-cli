@@ -31,6 +31,7 @@ import { deriveTsoUrl } from '../../src/utils/signer-policy-derivation.js';
 import {mergeBootstrapValues} from '../../src/utils/spec-bootstrap.js';
 import { generateValuesFiles } from '../../src/utils/values-generator.js';
 import {restoreProcessEnv} from '../helpers/process-env.js';
+import {mldsaPublicKey} from '../helpers/transport-keys.js';
 
 const TEST_PRIVATE_KEYS = {
   COMMIT_PK: '0x2222222222222222222222222222222222222222222222222222222222222222',
@@ -71,7 +72,7 @@ function createMinimalSpec(overrides?: Partial<DeploymentSpec>): DeploymentSpec 
       owner: { address: '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee' },
     },
     bridge: {
-      attestation: {signers: Array.from({length: 3}, (_, index) => ({attestationPubkey: new bitcore.PrivateKey().toPublicKey().toString(), name: `signer-${index}`, transportPubkey: new bitcore.PrivateKey().toPublicKey().toString()})), threshold: 2},
+      attestation: {signers: Array.from({length: 3}, (_, index) => ({attestationPubkey: new bitcore.PrivateKey().toPublicKey().toString(), name: `signer-${index}`, transportMldsaPubkey: mldsaPublicKey(), transportPubkey: new bitcore.PrivateKey().toPublicKey().toString()})), threshold: 2},
       confirmationsRequired: 6,
       cubesigner: {roles: []},
       feeRateSatsPerKvb: 100_000,
