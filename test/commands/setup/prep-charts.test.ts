@@ -421,13 +421,15 @@ describe('setup prep-charts external attestation signer routing', () => {
     expect(mergeTsoSigners([registered], [tee, imported])).to.deep.equal([tee, registered])
   })
 
-  it('replaces an entry from before the ML-DSA transport key with the re-imported descriptor for the same key', () => {
+  it('never changes the transport keys of a registered entry, with or without an ML-DSA key', () => {
     const tee = {delivery: 'push' as const, network: 'mainnet', publicKeyOverride: `02${'11'.repeat(32)}`, roles: ['Correctness' as const], signatureMode: 'ecdsa' as const, uri: 'http://cubesigner-signer:3000'}
     const reimported = {delivery: 'pull' as const, network: 'mainnet', publicKeyOverride: `02${'22'.repeat(32)}`, roles: ['Attestation' as const], signatureMode: 'ecdsa' as const, transportMldsaPubkey: 'a4'.repeat(1952), transportPubkey: `03${'44'.repeat(32)}`}
     const legacy = {delivery: 'pull', network: 'dogecoin', publicKeyOverride: `02${'22'.repeat(32)}`.toUpperCase(), roles: ['Attestation'], signatureMode: 'ecdsa', transportPubkey: `03${'33'.repeat(32)}`}
     const orphan = {...legacy, network: 'mainnet', publicKeyOverride: `02${'66'.repeat(32)}`}
-    // The re-imported descriptor replaces its legacy entry; an entry with no descriptor stays for the chart to refuse.
-    expect(mergeTsoSigners([legacy, orphan], [tee, reimported])).to.deep.equal([tee, reimported, orphan])
+    expect(mergeTsoSigners([legacy, orphan], [tee, reimported])).to.deep.equal([tee, {...legacy, network: 'mainnet'}, orphan])
+    // doge-config can be older than the WP values; it must not bring an old transport key back.
+    const stale = {...reimported, transportMldsaPubkey: undefined, transportPubkey: `03${'55'.repeat(32)}`}
+    expect(mergeTsoSigners([reimported], [tee, stale as any])).to.deep.equal([tee, reimported])
   })
 
   it('seeds attestation entries from the imported signers on initial onboarding only', () => {

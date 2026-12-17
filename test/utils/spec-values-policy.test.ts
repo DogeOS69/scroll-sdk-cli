@@ -74,6 +74,20 @@ describe('spec values runtime policy across entry points', () => {
     expect(read(directory, 'l2-reth-rpc-public').ingress.websocket.enabled).eq(false)
   })
 
+  it("refuses a kept Makefile whose withdrawal-processor chart drops the signers' ML-DSA-65 transport keys", async () => {
+    const directory = path.join(root, 'deployment')
+    await run('--bootstrap', directory, '--sdk-dir', sdk, '--force')
+    fs.writeFileSync(path.join(directory, 'Makefile'), 'WITHDRAWAL_PROCESSOR_CHART_VERSION ?= 0.1.29\n')
+    const values = path.join(directory, 'values/withdrawal-processor-production.yaml')
+    const before = fs.readFileSync(values, 'utf8')
+    for (const mode of ['--bootstrap', '--with-values', '--values-only']) {
+      let error: unknown
+      try {await run(mode, directory, '--sdk-dir', sdk, '--force')} catch (error_) {error = error_}
+      expect(String(error)).to.include('withdrawal-processor chart >= 0.1.30')
+      expect(fs.readFileSync(values, 'utf8')).to.equal(before)
+    }
+  })
+
   it('rolls back a failed bootstrap and preserves an operator Makefile on retry', async () => {
     const directory = path.join(root, 'deployment')
     const obstruction = path.join(directory, '.data/protocol_seed.toml')
@@ -459,6 +473,13 @@ describe('spec values runtime policy across entry points', () => {
     expect(String(error)).to.include('Pinned SDK revision lacks required templates')
     expect(String(error)).to.include('values/fee-oracle-production.yaml')
     expect(fs.existsSync(output)).to.equal(false)
+  })
+
+  it('keeps the bridge history opening kind an operator set, and fills it in when unset', () => {
+    const generated = 'config: {network: testnet, opening_kind: fresh_genesis}'
+    const opening = (template: string, existing?: string) => (yaml.load(mergeBootstrapValues(template, generated, existing)) as any).config.opening_kind
+    expect(opening('config: {}')).to.equal('fresh_genesis')
+    expect(opening('config: {}', 'config: {network: testnet, opening_kind: upgrade_genesis}')).to.equal('upgrade_genesis')
   })
 
   it('preserves named environment entries and allows explicit resource intent to override policy', () => {

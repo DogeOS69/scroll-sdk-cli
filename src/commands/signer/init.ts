@@ -248,8 +248,8 @@ export class SignerInitCommand extends Command {
         `ATTESTATION_SIGNER_NETWORK=${flags.network}`,
         `ATTESTATION_SIGNER_POLICY_MODE=${flags.network === 'mainnet' ? 'enforce' : 'observe'}`,
         '# The signer dials out to the TSO and signs every request with a separate',
-        '# transport key: transport.key next to the compose file (32-byte hex,',
-        '# mode 0600, generated with `openssl rand -hex 32`), mounted read-only here.',
+        '# transport key file: transport.key next to the compose file (mode 0600,',
+        '# made by `attestation_signer generate-transport-key`), mounted read-only here.',
         `ATTESTATION_SIGNER_TSO_TRANSPORT_KEY_FILE=${TRANSPORT_KEY_CONTAINER_PATH}`,
         'ATTESTATION_SIGNER_TSO_DELIVERY=pull',
       ]

@@ -491,6 +491,11 @@ describe('spec intent through configuration and values projection', () => {
   it('uses spec signer selection when the real CLI imports a larger descriptor directory', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-signer-import-'))
     const command = (...args: string[]) => execFileSync(process.execPath, [path.join(cliRoot, 'bin/run.js'), ...args], {cwd: root, env: {OCLIF_TEST_ROOT: cliRoot, PATH: process.env.PATH}, stdio: 'pipe'})
+    const failure = (...args: string[]) => {
+      try {command(...args)} catch (error) {return `${(error as any).stdout}${(error as any).stderr}`}
+      throw new Error('expected the command to fail')
+    }
+
     try {
       const spec = fixture()
       const publicKey = () => {const key = createECDH('secp256k1'); key.generateKeys(); return key.getPublicKey('hex', 'compressed')}
@@ -512,6 +517,28 @@ describe('spec intent through configuration and values projection', () => {
       expect(defaults.attestation_threshold).to.equal(1)
       command('setup', 'attestation-signer', '--json')
       expect(toml.parse(fs.readFileSync(path.join(root, '.data/setup_defaults.toml'), 'utf8'))).to.deep.equal(defaults)
+
+      // A deployed bridge gets new transport keys without touching its signer set or initial keyset.
+      const wp = path.join(root, 'values/withdrawal-processor-production.yaml')
+      const registered = config.attestationSigner.external.map((signer: any) => ({delivery: 'pull', network: 'testnet', publicKeyOverride: signer.publicKey, roles: ['Attestation'], signatureMode: 'ecdsa', transportPubkey: signer.transportPubkey}))
+      const before = {image: {tag: 'x'}, tsoSigners: registered}
+      fs.mkdirSync(path.dirname(wp), {recursive: true})
+      fs.writeFileSync(wp, yaml.dump(before))
+      const file = path.join(root, 'descriptors/partner-a.json')
+      const descriptor = {...JSON.parse(fs.readFileSync(file, 'utf8')), transportMldsaPubkey: mldsaPublicKey(), transportPubkey: publicKey()}
+      fs.writeFileSync(file, JSON.stringify(descriptor))
+      const output = command('setup', 'attestation-signer', '--update-transport', '--descriptor', file, '--json').toString()
+      expect(output).to.contain('partner-a').and.to.contain(registered.find((signer: any) => signer.publicKeyOverride !== descriptor.publicKey).publicKeyOverride)
+      const after = yaml.load(fs.readFileSync(wp, 'utf8')) as any
+      expect(after).to.deep.equal({...before, tsoSigners: before.tsoSigners.map((signer: any) => signer.publicKeyOverride === descriptor.publicKey
+        ? {...signer, transportMldsaPubkey: descriptor.transportMldsaPubkey, transportPubkey: descriptor.transportPubkey} : signer)})
+      expect(after).not.to.deep.equal(before)
+      const updated = toml.parse(fs.readFileSync(path.join(root, '.data/doge-config.toml'), 'utf8')) as any
+      expect(updated.attestationSigner.activeSignerIds).to.deep.equal(['partner-c', 'partner-a'])
+      expect(updated.attestationSigner.external.find((signer: any) => signer.id === 'partner-a').transportPubkey).to.equal(descriptor.transportPubkey)
+      expect(toml.parse(fs.readFileSync(path.join(root, '.data/setup_defaults.toml'), 'utf8'))).to.deep.equal(defaults)
+      fs.writeFileSync(path.join(root, 'Makefile'), 'WITHDRAWAL_PROCESSOR_CHART_VERSION ?= 0.1.29\n')
+      expect(failure('setup', 'attestation-signer', '--update-transport', '--descriptor', file, '--json')).to.contain('withdrawal-processor chart >= 0.1.30')
     } finally {fs.rmSync(root, {force: true, recursive: true})}
   })
 })

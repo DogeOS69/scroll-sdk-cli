@@ -28,6 +28,10 @@ deployment directory:
    A new intent needs `--liveness-outpoint`. Re-running `send` reports the
    stored intent and its outpoint instead of resubmitting.
 
+Signers registered before dogeos-core #2018 need their ML-DSA-65 transport key
+before step 1: `scrollsdk setup attestation-signer --update-transport --descriptor
+<new-descriptor.json>` (repeat `--descriptor` per signer).
+
 Each command first checks the export against itself and the WP deployment
 (`protocol_instance_id` and network), and rejects an export where any key holds
 different roles (attestation, TEE, recovery) across the current and target

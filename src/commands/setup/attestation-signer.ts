@@ -2,15 +2,20 @@
 import * as toml from '@iarna/toml'
 import { Command, Flags } from '@oclif/core'
 import chalk from 'chalk'
+import * as yaml from 'js-yaml'
 import fs from 'node:fs'
 import path from 'node:path'
 
+import type { DogeConfig } from '../../types/doge-config.js'
 import type { AttestationSignerDescriptor } from '../../utils/attestation-signer-descriptor.js'
 
 import { getSetupDefaultsPath } from '../../config/constants.js'
 import { loadAttestationSignerDescriptor } from '../../utils/attestation-signer-descriptor.js'
 import { dogeConfigToToml, loadDogeConfigWithSelection } from '../../utils/doge-config.js'
 import { JsonOutputContext } from '../../utils/json-output.js'
+import { updateSignerTransport } from '../../utils/signer-transport.js'
+import { assertSignerTransportChartVersion } from '../../utils/spec-bootstrap.js'
+import { WP_VALUES_FILE } from '../../utils/tso-signer-polls.js'
 
 function csv(value: string | undefined): string[] {
   return value?.split(',').map(item => item.trim()).filter(Boolean) || []
@@ -28,6 +33,7 @@ export class AttestationSignerCommand extends Command {
   static examples = [
     '$ scrollsdk setup attestation-signer --descriptor partner-a.json --descriptor partner-b.json --descriptor ours.json --threshold 2',
     '$ scrollsdk setup attestation-signer --descriptor-dir descriptors/ --threshold 3 --active-signer-ids partner-a,partner-b,ours-0',
+    '$ scrollsdk setup attestation-signer --update-transport --descriptor partner-a.json',
   ]
 
   static flags = {
@@ -37,6 +43,7 @@ export class AttestationSignerCommand extends Command {
     'descriptor-dir': Flags.string({ description: 'Directory whose *.json files are all loaded as descriptors (default: descriptors/ when it exists and no --descriptor is given)' }),
     json: Flags.boolean({ default: false, description: 'Output structured JSON' }),
     threshold: Flags.string({ description: 'Initial bridge attestation threshold (T of the active set)' }),
+    'update-transport': Flags.boolean({ default: false, description: `For a deployed bridge: only replace the transport keys of signers already in ${WP_VALUES_FILE}, matched by attestation key. The signer set, the threshold and the initial bridge keyset do not change`, exclusive: ['active-signer-ids', 'threshold'] }),
   }
 
   // Lower-level setup utility; retain direct access for focused maintenance.
@@ -54,6 +61,15 @@ export class AttestationSignerCommand extends Command {
         if (descriptor.network !== config.network) {
           throw new Error(`descriptor ${descriptor.id} is for network ${descriptor.network}, but doge-config network is ${config.network}`)
         }
+      }
+
+      if (flags['update-transport']) {
+        const {pending, updated} = this.updateTransport(descriptors, config)
+        fs.writeFileSync(loaded.configPath, dogeConfigToToml(config))
+        for (const key of pending) json.addWarning(`Signer ${key} still has no ML-DSA-65 transport key; the WP refuses it since dogeos-core #2018`)
+        if (flags.json) json.success({pending, updated})
+        else this.log(chalk.green(`Updated the transport keys of ${updated.join(', ')} in ${WP_VALUES_FILE}. Install the withdrawal processor after the TSO restarts: a running TSO keeps the old keys.`))
+        return
       }
 
       const byId = new Map(descriptors.map(descriptor => [descriptor.id, descriptor]))
@@ -129,6 +145,25 @@ export class AttestationSignerCommand extends Command {
     }
 
     return descriptors
+  }
+
+  /** Updates the WP values file, and the same signers where doge-config still lists them. */
+  private updateTransport(descriptors: AttestationSignerDescriptor[], config: DogeConfig): {pending: string[]; updated: string[]} {
+    const file = path.resolve(WP_VALUES_FILE)
+    if (!fs.existsSync(file)) throw new Error(`${WP_VALUES_FILE} not found; run this from the deployment directory`)
+    const values = yaml.load(fs.readFileSync(file, 'utf8')) as any
+    const {pending, signers} = updateSignerTransport(values?.tsoSigners, descriptors)
+    if (fs.existsSync('Makefile')) assertSignerTransportChartVersion(fs.readFileSync('Makefile', 'utf8'), signers)
+    const temporary = `${file}.tmp-${process.pid}`
+    // eslint-disable-next-line no-bitwise -- keep the values file permissions
+    fs.writeFileSync(temporary, yaml.dump({...values, tsoSigners: signers}, {lineWidth: -1, noRefs: true}), {flag: 'wx', mode: fs.statSync(file).mode & 0o777})
+    fs.renameSync(temporary, file)
+    for (const signer of config.attestationSigner?.external ?? []) {
+      const descriptor = descriptors.find(item => item.publicKey === signer.publicKey.toLowerCase())
+      if (descriptor) Object.assign(signer, {transportMldsaPubkey: descriptor.transportMldsaPubkey, transportPubkey: descriptor.transportPubkey})
+    }
+
+    return {pending, updated: descriptors.map(descriptor => descriptor.id)}
   }
 
   private writeInitialBridgeConfig(descriptors: AttestationSignerDescriptor[], activeIds: string[], threshold: number): void {

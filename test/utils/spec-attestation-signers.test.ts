@@ -124,13 +124,15 @@ describe('spec attestation signer public identities', () => {
 
 describe('WP chart pin for ML-DSA-65 transport keys', () => {
   it('requires withdrawal-processor chart >= 0.1.30 when the spec pins attestation signers', () => {
-    const spec = fixture()
+    const {signers} = fixture().bridge.attestation
     const pin = (version: string) => `WITHDRAWAL_PROCESSOR_CHART_VERSION ?= ${version}\n`
-    expect(() => assertSignerTransportChartVersion(pin('0.1.29'), spec)).to.throw('withdrawal-processor chart >= 0.1.30')
-    expect(() => assertSignerTransportChartVersion(pin('not-a-version'), spec)).to.throw('withdrawal-processor chart >= 0.1.30')
-    expect(() => assertSignerTransportChartVersion(pin('0.1.30'), spec)).not.to.throw()
-    expect(() => assertSignerTransportChartVersion(pin('0.2.0'), spec)).not.to.throw()
+    expect(() => assertSignerTransportChartVersion(pin('0.1.29'), signers)).to.throw('withdrawal-processor chart >= 0.1.30')
+    expect(() => assertSignerTransportChartVersion(pin('not-a-version'), signers)).to.throw('withdrawal-processor chart >= 0.1.30')
+    expect(() => assertSignerTransportChartVersion(pin('0.1.30'), signers)).not.to.throw()
+    expect(() => assertSignerTransportChartVersion(pin('0.2.0'), signers)).not.to.throw()
+    // Entries from before the ML-DSA key work with any chart.
+    expect(() => assertSignerTransportChartVersion(pin('0.1.29'), [{}])).not.to.throw()
     // Custom installation flows without a Makefile pin choose their own chart.
-    expect(() => assertSignerTransportChartVersion('', spec)).not.to.throw()
+    expect(() => assertSignerTransportChartVersion('', signers)).not.to.throw()
   })
 })

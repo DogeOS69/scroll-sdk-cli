@@ -136,6 +136,12 @@ export function normalizeSignerEndpoint(
   })
 }
 
+function descriptorNetwork(value: unknown, source: string): AttestationSignerIdentity['network'] {
+  const network = ATTESTATION_SIGNER_NETWORKS.find(item => item === String(value).trim())
+  if (!network) throw new Error(`${source}: network must be one of ${ATTESTATION_SIGNER_NETWORKS.join(', ')}`)
+  return network
+}
+
 export function validateAttestationSignerIdentity(raw: unknown, source: string): AttestationSignerIdentity {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     throw new Error(`${source}: descriptor must be a JSON object`)
@@ -156,11 +162,7 @@ export function validateAttestationSignerIdentity(raw: unknown, source: string):
     }
   }
 
-  const network = (value.network as string).trim()
-  if (!(ATTESTATION_SIGNER_NETWORKS as readonly string[]).includes(network)) {
-    throw new Error(`${source}: network must be one of ${ATTESTATION_SIGNER_NETWORKS.join(', ')}`)
-  }
-
+  const network = descriptorNetwork(value.network, source)
   const publicKey = assertCompressedSecp256k1PublicKey((value.publicKey as string).trim(), source)
   const transportPubkey = assertCompressedSecp256k1PublicKey((value.transportPubkey as string).trim(), `${source} transportPubkey`)
   if (transportPubkey === publicKey) {
@@ -173,7 +175,7 @@ export function validateAttestationSignerIdentity(raw: unknown, source: string):
 
   const transportMldsaPubkey = assertMldsa65PublicKey(value.transportMldsaPubkey as string, `${source} transportMldsaPubkey`)
   return {
-    network: network as AttestationSignerIdentity['network'],
+    network,
     publicKey,
     schema: ATTESTATION_SIGNER_DESCRIPTOR_SCHEMA,
     transportAuthSuite: SIGNER_TRANSPORT_AUTH_SUITE,
@@ -192,15 +194,26 @@ export function validateAttestationSignerDescriptor(raw: unknown, source: string
   return {...identity, id: id.trim()}
 }
 
-export function loadAttestationSignerDescriptor(filePath: string): AttestationSignerDescriptor {
-  let parsed: unknown
+function readDescriptor(filePath: string): unknown {
   try {
-    parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'))
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'))
   } catch (error) {
     throw new Error(`${filePath}: failed to read descriptor: ${error instanceof Error ? error.message : String(error)}`)
   }
+}
 
-  return validateAttestationSignerDescriptor(parsed, filePath)
+export function loadAttestationSignerDescriptor(filePath: string): AttestationSignerDescriptor {
+  return validateAttestationSignerDescriptor(readDescriptor(filePath), filePath)
+}
+
+/**
+ * The attestation identity a running signer must report. It needs no transport
+ * key, so a signer on a release before dogeos-core #2018 keeps its v1 descriptor.
+ */
+export function loadDescriptorAttestationKey(filePath: string): Pick<AttestationSignerDescriptor, 'network' | 'publicKey'> {
+  const raw = readDescriptor(filePath) as Record<string, unknown> | null
+  if (raw?.schema !== LEGACY_DESCRIPTOR_SCHEMA) return validateAttestationSignerDescriptor(raw, filePath)
+  return {network: descriptorNetwork(raw.network, filePath), publicKey: assertCompressedSecp256k1PublicKey(String(raw.publicKey).trim(), filePath)}
 }
 
 export interface SignerHealthReport {

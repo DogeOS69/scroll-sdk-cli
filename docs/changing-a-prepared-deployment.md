@@ -33,6 +33,7 @@ stages reported `prepared`, and how to make each one.
 | A dstack provider key (Vast.ai) | The private environment file (`deployment.env`) | `scrollsdk capacity deploy` | The dstack controller |
 | Another secret value: RPC URL, API key, password | The private environment file (`deployment.env`) | `scrollsdk secrets sync --apply`, then the restarts it prints. See [secrets sync](secrets-sync.md) | The workloads reading the changed Secrets, restarted by the operator |
 | CubeSigner session | — | `scrollsdk cubesigner refresh-session`; see [CubeSigner preparation](cubesigner-preparation.md) | The signer, as documented there |
+| Attestation signer transport keys | — | `scrollsdk setup attestation-signer --update-transport --descriptor <new-descriptor.json>`, then install the withdrawal processor after the TSO restarts | TSO and withdrawal processor restart |
 | Attestation signer set | — | `scrollsdk bridge rotation register`, `send`, `online` | None; an on-chain rotation |
 | Status page bindings | — | `scrollsdk monitoring status-page --plan` and `--apply`; see [status page](status-page.md) | None |
 

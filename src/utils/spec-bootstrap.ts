@@ -31,6 +31,8 @@ const FEE_ORACLE_INPUTS = new Set([
 ])
 function templateOwned(path: string): boolean {
   if (path === 'resources') return true
+  // The CLI only projects a fresh opening; an operator's upgrade_genesis declares a reopening.
+  if (path === 'config.opening_kind') return true
   if (path.startsWith('reth.')) return !RETH_INPUT_PATHS.has(path)
   const env = path.slice('configMaps.env.data.'.length)
   return path.startsWith('configMaps.env.data.DOGEOS_FEE_ORACLE_') && !FEE_ORACLE_INPUTS.has(env)
@@ -116,13 +118,16 @@ export function assertCapacityChartVersions(makefile: string, spec: DeploymentSp
  * ML-DSA-65 transport key without an error, and a WP with dogeos-core #2018 then refuses every
  * pull signer at startup.
  */
-export function assertSignerTransportChartVersion(makefile: string, spec: DeploymentSpec): void {
-  if (!spec.bridge?.attestation?.signers?.length) return
+export function assertSignerTransportChartVersion(makefile: string, signers: {transportMldsaPubkey?: string}[] | undefined): void {
+  if (!signers?.some(signer => signer.transportMldsaPubkey)) return
   const pin = makefile.match(/^WITHDRAWAL_PROCESSOR_CHART_VERSION\s*(?:\?=|:=|=)\s*([^\s#]+)/m)?.[1]
   // Custom installation flows without Makefile pins must select compatible charts.
-  if (!pin) return
+  if (pin) assertSignerTransportChart(pin)
+}
+
+export function assertSignerTransportChart(pin: string): void {
   const version = pin.match(/^(\d+)\.(\d+)\.(\d+)(?:\+[\w.-]+)?$/)
-  if (!version || chartBelow(version, 30)) throw new Error(`bridge.attestation.signers pin ML-DSA-65 transport keys, which withdrawal-processor chart >= 0.1.30 renders (WITHDRAWAL_PROCESSOR_CHART_VERSION is ${pin}); select a compatible templates.sdkRevision and chart pin`)
+  if (!version || chartBelow(version, 30)) throw new Error(`The signers' ML-DSA-65 transport keys need withdrawal-processor chart >= 0.1.30 (WITHDRAWAL_PROCESSOR_CHART_VERSION is ${pin}); an older chart drops them without an error. Set WITHDRAWAL_PROCESSOR_CHART_VERSION in the Makefile, or select a templates.sdkRevision that contains it`)
 }
 
 /** Build a reviewable file plan from committed templates, never a mutable working tree. */
@@ -151,7 +156,7 @@ export function planSpecBootstrap(spec: DeploymentSpec, sdkDirectory?: string): 
   }
 
   assertCapacityChartVersions(files.Makefile, spec)
-  assertSignerTransportChartVersion(files.Makefile, spec)
+  assertSignerTransportChartVersion(files.Makefile, spec.bridge?.attestation?.signers)
   if (spec.capacityManager && !files['values/capacity-manager-production.yaml']) throw new Error('Selected SDK revision lacks capacity-manager templates; use SDK PR #145 or a release containing it')
   if (!spec.capacityManager) {
     delete files['values/capacity-manager-production.yaml']

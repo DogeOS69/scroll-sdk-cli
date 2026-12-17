@@ -303,7 +303,7 @@ describe('bridge rotation register', () => {
     const run = (command: string, args: string[], _cwd?: string, env: Record<string, string> = {}) => {
       calls.push([command, ...args])
       envs.push(env)
-      if (command === 'make' && args[0] === '-s') return 'oci://chart/withdrawal-processor 0.1.25\n'
+      if (command === 'make' && args[0] === '-s') return 'oci://chart/withdrawal-processor 0.1.30\n'
       // After rollout the WP reports what the TSO registered: every key in the values.
       if (command === 'kubectl') registered = (yaml.load(fs.readFileSync(path.join(root, WP_VALUES_FILE), 'utf8')) as any).tsoSigners.map((s: any) => s.publicKeyOverride)
       return ''
@@ -323,7 +323,7 @@ describe('bridge rotation register', () => {
     expect(calls[1]).to.include.members(['--kube-context', 'ctx'])
     expect(result).to.deep.equal({added: rotation.target.signers.map(s => s.public_key), installed: true, registered: true})
     expect(calls.map(call => call.slice(0, 2).join(' '))).to.deep.equal(['make -s', 'helm template', 'make install-withdrawal-processor', 'kubectl --context'])
-    expect(calls[1]).to.include.members(['oci://chart/withdrawal-processor', '--version', '0.1.25', '--namespace', 'ns'])
+    expect(calls[1]).to.include.members(['oci://chart/withdrawal-processor', '--version', '0.1.30', '--namespace', 'ns'])
     const written = yaml.load(fs.readFileSync(path.join(root, WP_VALUES_FILE), 'utf8')) as any
     expect(written.tsoSigners).to.deep.equal([correctness, ...rotation.current.signers.map(signer => entry(signer)), ...rotation.target.signers.map(signer => entry(signer))])
     expect(written.image).to.deep.equal({tag: 'x'})
@@ -332,6 +332,18 @@ describe('bridge rotation register', () => {
     expect(await registerRotation({cluster, rotation, run, async sleep() {}})).to.deep.equal({added: [], installed: false, registered: true})
     expect(calls).to.deep.equal([])
     expect(fs.readFileSync(path.join(root, WP_VALUES_FILE), 'utf8')).to.equal(before)
+  })
+
+  it('refuses a chart that drops the ML-DSA-65 transport key, before writing anything', async () => {
+    const rotation = validateRotationExport(golden())
+    const {calls, cluster, run} = setup(rotation, [correctness, ...rotation.current.signers.map(signer => entry(signer))])
+    const before = fs.readFileSync(path.join(root, WP_VALUES_FILE), 'utf8')
+    const old = (command: string, args: string[]) => command === 'make' && args[0] === '-s' ? 'oci://chart/withdrawal-processor 0.1.29\n' : run(command, args)
+    let error: unknown
+    try {await registerRotation({cluster, rotation, run: old})} catch (error_) {error = error_}
+    expect(String(error)).to.contain('withdrawal-processor chart >= 0.1.30')
+    expect(fs.readFileSync(path.join(root, WP_VALUES_FILE), 'utf8')).to.equal(before)
+    expect(calls.some(call => call[1] === 'install-withdrawal-processor')).to.equal(false)
   })
 
   it('normalizes legacy entries and persists them even when every key is already registered', async () => {
@@ -377,7 +389,7 @@ describe('bridge rotation register', () => {
     expect(() => mergeRotationSigners([{...entry(rotation.target.signers[0]), publicKeyOverride: key(), transportPubkey: key()}], rotation)).to.throw('conflicts')
     const legacy: Partial<ReturnType<typeof entry>> = entry(rotation.target.signers[0])
     delete legacy.transportMldsaPubkey
-    expect(() => mergeRotationSigners([legacy], rotation)).to.throw('before the ML-DSA-65 transport key')
+    expect(() => mergeRotationSigners([legacy], rotation)).to.throw('--update-transport')
 
     const clean = setup(rotation, [correctness, ...rotation.current.signers.map(signer => entry(signer))])
     const failing = (command: string, args: string[]) => {

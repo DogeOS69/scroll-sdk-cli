@@ -441,7 +441,7 @@ describe('resumable preparation plan', () => {
       if (step.id === 'production-funding' && !bridgeFunded) throw new AwaitingInput({message: 'Fund final bridge with OP_RETURN'})
     }}
     const stage = (selected: typeof PREPARATION_STAGES[number]) => applyPreparation(deployment, runner, undefined, {stage: selected})
-    expect(plan.schema).to.equal('scrollsdk/preparation/v6')
+    expect(plan.schema).to.equal('scrollsdk/preparation/v7')
     await rejected(() => applyStage(deployment, runner), 'Select a preparation stage')
     await rejected(() => stage('genesis'), 'Prerequisite aws')
     expect(calls).to.deep.equal([])

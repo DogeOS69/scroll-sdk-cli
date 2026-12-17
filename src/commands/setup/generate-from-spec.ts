@@ -29,7 +29,7 @@ import {resolvePreparationProofRelease} from '../../utils/preparation-release.js
 import {reconcileDeploymentIngresses} from '../../utils/public-service-ingress.js'
 import {archiveRetiredGethValues} from '../../utils/retired-geth.js'
 import {archiveRetiredServiceFiles} from '../../utils/retired-services.js'
-import {loadSdkTemplateFiles, mergeBootstrapValues, planSpecBootstrap} from '../../utils/spec-bootstrap.js'
+import {assertSignerTransportChartVersion, loadSdkTemplateFiles, mergeBootstrapValues, planSpecBootstrap} from '../../utils/spec-bootstrap.js'
 import {resolveCubesignerIdentity} from '../../utils/spec-cubesigner.js'
 import {applyHelmValues} from '../../utils/spec-helm-values.js'
 import {getSecretProviderConfig} from '../../utils/values-generator.js'
@@ -261,6 +261,9 @@ export default class GenerateFromSpec extends Command {
 
     if (generateValues) {
       jsonCtx.info('Generating Helm values files...')
+      // An existing Makefile is kept, by bootstrap too, so its own chart pin decides.
+      const makefile = path.join(outputDir, 'Makefile')
+      if (fs.existsSync(makefile)) assertSignerTransportChartVersion(fs.readFileSync(makefile, 'utf8'), spec.bridge?.attestation?.signers)
       // Use the same pinned defaults for bootstrap and direct generation. Preserve
       // local runtime policies on regeneration while refreshing spec-owned inputs.
       const existingValues = (file: string): string | undefined => {
