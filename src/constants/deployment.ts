@@ -1,11 +1,12 @@
 /** Fresh-deployment defaults shared by spec configuration and values generation. */
-export const CORE_DOCKER_DEFAULT_TAG = 'v0.3.0-beta.10'
+export const CORE_DOCKER_DEFAULT_TAG = 'v0.3.0-beta.11'
 /**
- * Rollup-node (Reth) image that Core `v0.3.0-beta.10` pins in its e2e harness: TsukiV2 and
- * codec v12. Core qualifies it as a harness process/mock image only; real proving needs a
- * separately qualified image, selected with images.services.l2Sequencer/l2Rpc/l2Bootnode.
+ * Rollup-node (Reth) release that Core `v0.3.0-beta.11` is deployed with (Core #2114):
+ * dogeos-rollup-node `v0.3.0-beta.11`, TsukiV2 and codec v12, with peer blocks checked for
+ * signer, header shape and transaction root before they are cached. Override it with
+ * images.services.l2Sequencer/l2Rpc/l2Bootnode.
  */
-export const ROLLUP_NODE_DEFAULT_TAG = 'tsuki-v0.14.3@sha256:83fc65bf2457732522e18395b25dcf3b53e5d80b6963af3a6ded9b1f41c1a961'
+export const ROLLUP_NODE_DEFAULT_TAG = 'v0.3.0-beta.11@sha256:3093903e7ccf400e69083e7c3e162864b703cc00ba79d1dd790fab4f176563d1'
 export const L2_GENESIS_GAS_LIMIT = 30_000_000
 export const L2_BLOCK_TIME_MS = 2000
 export const L2_PAYLOAD_BUILDING_DURATION_MS = 1400

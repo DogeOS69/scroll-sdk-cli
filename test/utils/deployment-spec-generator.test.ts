@@ -1968,7 +1968,7 @@ describe('deployment-spec-generator', () => {
       const files = generateValuesFiles(createMinimalSpec());
       const tso = yaml.load(files['tso-service-production.yaml']) as any;
 
-      expect(tso.image).to.include({repository: 'dogeos69/tso-service', tag: 'v0.3.0-beta.10'});
+      expect(tso.image).to.include({repository: 'dogeos69/tso-service', tag: 'v0.3.0-beta.11'});
       expect(tso.ingress.main.hosts[0].paths).to.deep.equal([
         {path: '/health', pathType: 'Exact'},
         {path: '/signer', pathType: 'Prefix'},
@@ -2168,7 +2168,7 @@ describe('deployment-spec-generator', () => {
         const node = yaml.load(files[`l2-reth-${role}-production.yaml`]) as any;
         expect(node.role).to.equal(role);
         expect(node.image.repository).to.equal('dogeos69/rollup-node');
-        expect(node.image.tag).to.equal('tsuki-v0.14.3@sha256:83fc65bf2457732522e18395b25dcf3b53e5d80b6963af3a6ded9b1f41c1a961');
+        expect(node.image.tag).to.equal('v0.3.0-beta.11@sha256:3093903e7ccf400e69083e7c3e162864b703cc00ba79d1dd790fab4f176563d1');
         expect(node.reth.l1Url).to.equal('http://l1-interface:8545');
         expect(node.reth.trustedPeers).to.equal('');
         expect(node.reth.extraArgs).not.to.include('--network.legacy-geth-header-transform');
