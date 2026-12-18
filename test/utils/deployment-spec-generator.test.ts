@@ -78,7 +78,7 @@ function createMinimalSpec(overrides?: Partial<DeploymentSpec>): DeploymentSpec 
       feeRateSatsPerKvb: 100_000,
       feeRecipient: '0x0000000000000000000000000000000000000001',
       fees: { depositFeeSats: '0', minWithdrawalAmountWei: '1000000000000000', withdrawalFeeWei: '0' },
-      recovery: {publicKeys: [new bitcore.PrivateKey().toPublicKey().toString()], threshold: 1, timelock: 86_400},
+      recovery: {slotHashes: ['aa'.repeat(20)], threshold: 1, timelock: 86_400},
       seedString: 'test-seed-string',
       targetAmountsSats: { bridge: 100_000_000, feeWallet: 5_000_000, sequencer: 42_069_000 },
     },
@@ -1069,7 +1069,12 @@ describe('deployment-spec-generator', () => {
       it(`derives the ${network} L1 chain ID consistently across configuration and values`, () => {
         const spec = createMinimalSpec();
         spec.dogecoin.network = network;
-        if (network === 'mainnet') spec.ethereumDa!.blobArchive = MAINNET_BLOB_ARCHIVE;
+        if (network === 'mainnet') {
+          spec.ethereumDa!.blobArchive = MAINNET_BLOB_ARCHIVE;
+          // Core's mainnet genesis floors: at least 3 recovery slots and a threshold of at least 2.
+          spec.bridge.recovery = {...spec.bridge.recovery, slotHashes: ['aa', 'bb', 'cc'].map(byte => byte.repeat(20)), threshold: 2};
+        }
+
         spec.contracts.feeVaultDogeRecipientAddress = new bitcore.Address(Buffer.alloc(20, 1), network === 'mainnet' ? bitcore.Networks.livenet : bitcore.Networks.testnet, 'pubkeyhash').toString();
         expect(validateDeploymentSpec(spec).valid).to.be.true;
         expect(normalizeDeploymentSpec(spec).network).not.to.have.property('l1ChainId');
@@ -1733,7 +1738,10 @@ describe('deployment-spec-generator', () => {
 
       expect(output).to.include('attestation_key_count');
       expect(output).to.include('attestation_threshold');
-      expect(output).to.include('recovery_key_count');
+      expect(output).to.include('recovery_slot_count');
+      expect(output).to.include('recovery_slot_hashes');
+      expect(output).not.to.include('recovery_key_count');
+      expect(output).not.to.include('recovery_pubkeys');
       expect(output).not.to.include('correctness_key_count');
       expect(output).not.to.include('correctness_threshold');
       expect(output).not.to.include('sequencer_threshold');
@@ -1960,7 +1968,7 @@ describe('deployment-spec-generator', () => {
       const files = generateValuesFiles(createMinimalSpec());
       const tso = yaml.load(files['tso-service-production.yaml']) as any;
 
-      expect(tso.image).to.include({repository: 'dogeos69/tso-service', tag: 'v0.3.0-beta.10'});
+      expect(tso.image).to.include({repository: 'dogeos69/tso-service', tag: 'v0.3.0-beta.11'});
       expect(tso.ingress.main.hosts[0].paths).to.deep.equal([
         {path: '/health', pathType: 'Exact'},
         {path: '/signer', pathType: 'Prefix'},
@@ -2160,7 +2168,7 @@ describe('deployment-spec-generator', () => {
         const node = yaml.load(files[`l2-reth-${role}-production.yaml`]) as any;
         expect(node.role).to.equal(role);
         expect(node.image.repository).to.equal('dogeos69/rollup-node');
-        expect(node.image.tag).to.equal('tsuki-v0.14.3@sha256:83fc65bf2457732522e18395b25dcf3b53e5d80b6963af3a6ded9b1f41c1a961');
+        expect(node.image.tag).to.equal('v0.3.0-beta.11@sha256:3093903e7ccf400e69083e7c3e162864b703cc00ba79d1dd790fab4f176563d1');
         expect(node.reth.l1Url).to.equal('http://l1-interface:8545');
         expect(node.reth.trustedPeers).to.equal('');
         expect(node.reth.extraArgs).not.to.include('--network.legacy-geth-header-transform');

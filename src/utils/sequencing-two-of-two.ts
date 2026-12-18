@@ -2,6 +2,7 @@ import {Transaction} from 'bitcoinjs-lib'
 import bitcore from 'bitcore-lib-doge'
 import {createHash} from 'node:crypto'
 
+import {sameXSlotHashes} from './recovery-slots.js'
 import {normalizeCompressedSecp256k1PublicKey} from './secp256k1-public-key.js'
 
 /**
@@ -47,18 +48,22 @@ export function sequencingAddress(teePublicKey: unknown, proposerPublicKey: unkn
 /**
  * The proposer key must be a dedicated key. A TEE, attestation or recovery key
  * in that position defeats the separation of roles the 2-of-2 exists for, and
- * attestation signers refuse to sign input 0.
+ * attestation signers refuse to sign input 0. Recovery holders are known only by
+ * slot hash, so the proposer key and its negation must not hash to a slot.
  */
-export function assertDedicatedProposerKey(proposerPublicKey: string, roles: {attestation?: string[]; recovery?: string[]; tee?: string}): void {
+export function assertDedicatedProposerKey(proposerPublicKey: string, roles: {attestation?: string[]; recoverySlotHashes?: string[]; tee?: string}): void {
   const proposer = compressedKey(proposerPublicKey, 'Sequencing (proposer) public key')
   // Role keys may be recorded uncompressed. Their own validity is checked where they are used.
   const compressed = (key: unknown): string | undefined => {
     try {return typeof key === 'string' ? normalizeCompressedSecp256k1PublicKey(key, 'role public key') : undefined} catch {return undefined}
   }
 
-  for (const [role, keys] of [['TEE', roles.tee ? [roles.tee] : []], ['attestation', roles.attestation ?? []], ['recovery', roles.recovery ?? []]] as const) {
+  for (const [role, keys] of [['TEE', roles.tee ? [roles.tee] : []], ['attestation', roles.attestation ?? []]] as const) {
     if (keys.some(key => compressed(key) === proposer)) throw new Error(`The sequencing (proposer) key must not also be a ${role} key`)
   }
+
+  const slots = new Set((roles.recoverySlotHashes ?? []).map(hash => String(hash).toLowerCase()))
+  if (sameXSlotHashes(proposer).some(hash => slots.has(hash))) throw new Error('The sequencing (proposer) key must not also be a recovery key: its hash is a recovery slot')
 }
 
 export type SequencerSeedKind = 'other' | 'p2pkh' | 'two-of-two'

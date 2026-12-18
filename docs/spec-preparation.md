@@ -308,7 +308,7 @@ Rerun signer-session and upload without the flag to finish only those steps.
 the standalone utility. `--non-interactive` alone still resumes the saved stage;
 other material flags without an explicit standalone selector are rejected.
 
-Only `scrollsdk/preparation/v7` plans are supported. Older plans must be replaced
+Only `scrollsdk/preparation/v8` plans are supported. Older plans must be replaced
 by a new plan from the current spec; they are not converted or resumed. `setup apply` is retired;
 use the explicit stage commands. Old schemas and incompatible step layouts fail
 before resource operations, without modifying the saved plan or state. Preserve
@@ -393,9 +393,11 @@ bridge:
     # Optional. Reviewed maximum signer session lifetime in seconds (default 2592000).
     # runtimeSessionLifetimeSeconds: 2592000
   recovery:
-    publicKeys:
-      - REPLACE_WITH_FIRST_RECOVERY_PUBLIC_KEY
-      - REPLACE_WITH_SECOND_RECOVERY_PUBLIC_KEY
+    # HASH160 slot hashes from the holders' hash cards, in slot order; never public keys.
+    slotHashes:
+      - REPLACE_WITH_RECOVERY_SLOT_HASH_1
+      - REPLACE_WITH_RECOVERY_SLOT_HASH_2
+      - REPLACE_WITH_RECOVERY_SLOT_HASH_3
     threshold: 2
     timelock: 10000000 # Replace with the reviewed absolute Dogecoin block height.
 
@@ -434,7 +436,20 @@ in seconds, of the signer's role session created by `setup signer-session`
 2592000 (30 days); `setup signer-session` reports when the default is used. It is copied to `[cubesigner]` in `.data/doge-config.toml` when
 set, and `verify-activation` rejects a runtime session whose total lifetime exceeds
 it. The auth (300 seconds) and refresh (86400 seconds) lifetimes are fixed. The recovery
-threshold and future block-height `bridge.recovery.timelock` must also be explicit. Attestation public keys and their order come from
+threshold and future block-height `bridge.recovery.timelock` must also be explicit.
+
+From Core `v0.3.0-beta.11` (#2051) the bridge script's recovery branch holds
+only `bridge.recovery.slotHashes`: the `HASH160` of each holder's compressed
+public key, 40 lowercase hex, in slot order. Each holder creates their key
+offline and hands over only its hash card (`scrollsdk helper recovery-key`
+writes `recovery-slot-hash.json`); recovery public keys are never collected or
+configured, and a key-shaped value is refused. The plan refuses what Core would
+refuse at genesis: duplicate slots, a threshold outside 1 to the slot count,
+more than 13 attestation keys and slots together, a recovery scriptSig above
+1,650 bytes, and a slot that is the hash of an attestation, TEE or proposer key
+or of its negation. A mainnet Bridge needs at least 3 slots and a threshold of
+at least 2. Replacing a recovery holder needs a new genesis. A spec that still
+sets `bridge.recovery.publicKeys` is refused. Attestation public keys and their order come from
 `bridge.attestation.signers` and the selected initial keyset. Recovery and TEE keys are never
 derived from `bridge.seedString` in production mode. Omit that test-helper field
 from a production spec. Helper funding uses a random seed saved privately in

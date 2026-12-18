@@ -130,7 +130,8 @@ describe('spec values runtime policy across entry points', () => {
 
         spec.proofCoordinator = {s3AuthMode: 'ambient'}
         spec.proofArtifacts = {s3: {bucket: 'fixture-proof-artifacts', keyPrefix: 'proofs', region: 'us-east-2'}}
-        // Mainnet requires the Ethereum DA blob archive.
+        // Mainnet requires the Ethereum DA blob archive, and at least 3 recovery slots with a threshold of at least 2.
+        spec.bridge.recovery = {...spec.bridge.recovery, slotHashes: ['aa', 'bb', 'cc'].map(byte => byte.repeat(20)), threshold: 2}
         spec.ethereumDa = {...spec.ethereumDa, blobArchive: {s3: {bucket: 'fixture-da-archive', enabled: true, keyPrefix: 'blobs', region: 'us-east-2'}}}
       }
 

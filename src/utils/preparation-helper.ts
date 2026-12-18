@@ -13,6 +13,7 @@ import {bridgeFundingMinimumSats, checkPrivateKey, dogecoinRpcClient, fundingInp
 import {helperSeed, usesManagedHelper} from './preparation-helper-identity.js'
 import {AwaitingInput, privateWrite, writeJson} from './preparation-io.js'
 import {productionSequencer} from './preparation-sequencer-kms.js'
+import {assertRecoveryCommitment} from './recovery-slots.js'
 import {assertDedicatedProposerKey} from './sequencing-two-of-two.js'
 import {resolveSpecAttestationSigners} from './spec-attestation-signers.js'
 
@@ -76,15 +77,19 @@ export function prepareManagedHelper(root: string, spec: DeploymentSpec): void {
   const config = readToml(root, 'setup_defaults.toml')
   const topology = resolveSpecAttestationSigners(spec)!
   const active = topology.activeSignerIds.map(id => topology.external.find(signer => signer.id === id)!)
-  assertDedicatedProposerKey(sequencer.publicKey, {attestation: active.map(signer => signer.publicKey), recovery: spec.bridge.recovery.publicKeys, tee: spec.bridge.cubesigner!.publicKey})
+  const attestation = active.map(signer => signer.publicKey)
+  assertDedicatedProposerKey(sequencer.publicKey, {attestation, recoverySlotHashes: spec.bridge.recovery.slotHashes, tee: spec.bridge.cubesigner!.publicKey})
+  const recoverySlotHashes = assertRecoveryCommitment({attestation, network: spec.dogecoin.network, slotHashes: spec.bridge.recovery.slotHashes, tee: spec.bridge.cubesigner!.publicKey, threshold: spec.bridge.recovery.threshold, timelock: spec.bridge.recovery.timelock})
+  // Core v0.3.0-beta.11 refuses the retired recovery key fields by name.
+  for (const retired of ['recovery_key_count', 'recovery_pubkeys', 'recovery_key_hashes']) delete config[retired]
   Object.assign(config, {
-    attestation_key_count: active.length, attestation_pubkeys: active.map(signer => signer.publicKey),
+    attestation_key_count: active.length, attestation_pubkeys: attestation,
     attestation_threshold: topology.threshold,
     bridge_funding_target_amount: bridgeFundingMinimumSats(spec, config.bridge_target_amount),
     bridge_funding_tx_count: 1,
     confirmations_required: spec.bridge.confirmationsRequired,
     enable_deposit_seed_txs: false, network: coreHelperNetwork(spec.dogecoin.network),
-    recovery_key_count: spec.bridge.recovery.publicKeys.length, recovery_pubkeys: spec.bridge.recovery.publicKeys,
+    recovery_slot_count: recoverySlotHashes.length, recovery_slot_hashes: recoverySlotHashes,
     recovery_threshold: spec.bridge.recovery.threshold, seed_string: helperSeed(root),
     sequencer_pubkey: sequencer.publicKey,
     sequencer_target_amount: GENESIS_SEQUENCER_AMOUNT_SATS, tee_pubkey: spec.bridge.cubesigner!.publicKey,

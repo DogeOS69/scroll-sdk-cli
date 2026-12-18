@@ -2,7 +2,7 @@
 import {address, opcodes as op, script} from 'bitcoinjs-lib'
 import {expect} from 'chai'
 import * as yaml from 'js-yaml'
-import {createECDH} from 'node:crypto'
+import {createECDH, createHash} from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -218,12 +218,19 @@ describe('bridge rotation export: null grace, regtest and kept signers', () => {
   })
 })
 
-/** The bridge script layout `parseBridgeScript` reads. */
+const slotHash = (publicKey: string) => createHash('ripemd160').update(createHash('sha256').update(Buffer.from(publicKey, 'hex')).digest()).digest('hex')
+/** The negation of a compressed key: same x, other parity byte. */
+const negation = (publicKey: string) => `${publicKey.startsWith('02') ? '03' : '02'}${publicKey.slice(2)}`
+
+/** The bridge script layout `parseBridgeScript` reads: Core #2051 hashed recovery. */
 function compileBridge(parsed: BridgeScript): string {
   const small = (value: number) => op.OP_1 + value - 1
-  const multisig = (set: {keys: string[]; threshold: number}) => [small(set.threshold), ...set.keys.map(k => Buffer.from(k, 'hex')), small(set.keys.length), op.OP_CHECKMULTISIGVERIFY]
-  return Buffer.from(script.compile([Buffer.from(parsed.namespace, 'hex'), op.OP_DROP, op.OP_IF, ...multisig(parsed.attestation), Buffer.from(parsed.tee, 'hex'), op.OP_CHECKSIGVERIFY, op.OP_ELSE,
-    script.number.encode(parsed.timelock), op.OP_CHECKLOCKTIMEVERIFY, op.OP_DROP, ...multisig(parsed.recovery), op.OP_ENDIF, op.OP_1])).toString('hex')
+  const slots = parsed.recovery.slotHashes.flatMap(hash => [op.OP_IF, op.OP_DUP, op.OP_SIZE, script.number.encode(33), op.OP_EQUALVERIFY, op.OP_HASH160, Buffer.from(hash, 'hex'),
+    op.OP_EQUALVERIFY, op.OP_CHECKSIGVERIFY, op.OP_FROMALTSTACK, op.OP_1ADD, op.OP_TOALTSTACK, op.OP_ENDIF])
+  return Buffer.from(script.compile([Buffer.from(parsed.namespace, 'hex'), op.OP_DROP, op.OP_IF, small(parsed.attestation.threshold), ...parsed.attestation.keys.map(k => Buffer.from(k, 'hex')),
+    small(parsed.attestation.keys.length), op.OP_CHECKMULTISIGVERIFY, Buffer.from(parsed.tee, 'hex'), op.OP_CHECKSIGVERIFY, op.OP_ELSE,
+    script.number.encode(parsed.timelock), op.OP_CHECKLOCKTIMEVERIFY, op.OP_DROP, op.OP_0, op.OP_TOALTSTACK, ...slots,
+    op.OP_FROMALTSTACK, small(parsed.recovery.threshold), op.OP_GREATERTHANOREQUAL, op.OP_VERIFY, op.OP_ENDIF, op.OP_1])).toString('hex')
 }
 
 /** The golden export with another target script, every derived field recomputed. */
@@ -249,9 +256,9 @@ describe('bridge rotation export role separation', () => {
 
   it('rejects an export where a current key holds another role in the target script', () => {
     const attestor = current.attestation.keys[0]
-    expect(() => validateRotationExport(withTargetScript(parsed => {parsed.recovery.keys[0] = attestor}))).to.throw(`key ${attestor} holds more than one role across the current and target scripts (attestation, recovery)`)
+    expect(() => validateRotationExport(withTargetScript(parsed => {parsed.recovery.slotHashes[0] = slotHash(attestor)}))).to.throw(`key ${attestor} holds more than one role across the current and target scripts (attestation, recovery)`)
     expect(() => validateRotationExport(withTargetScript(parsed => {parsed.tee = attestor}))).to.throw('(attestation, TEE)')
-    expect(() => validateRotationExport(withTargetScript(parsed => {parsed.tee = key(); parsed.recovery.keys[0] = current.tee}))).to.throw('(TEE, recovery)')
+    expect(() => validateRotationExport(withTargetScript(parsed => {parsed.tee = key(); parsed.recovery.slotHashes[0] = slotHash(current.tee)}))).to.throw('(TEE, recovery)')
   })
 
   it('allows a key to keep its role in both scripts, and rejects two roles within one script', () => {
@@ -260,8 +267,27 @@ describe('bridge rotation export role separation', () => {
     const target = parseBridgeScript(GOLDEN.target.redeem_script_hex)
     const tee = compileBridge({...target, attestation: {keys: [current.tee, key()], threshold: 1}, tee: key()})
     expect(() => assertRoleSeparation(GOLDEN.current.redeem_script_hex, tee)).to.throw('(attestation, TEE)')
-    const both = compileBridge({...target, recovery: {keys: [target.attestation.keys[0], key()], threshold: 1}})
-    expect(() => assertRoleSeparation(both, GOLDEN.target.redeem_script_hex)).to.throw('(attestation, recovery)')
+    // Within one script a slot may not commit to an attestation or TEE key, nor to its negation.
+    for (const committed of [target.attestation.keys[0], negation(target.tee)]) {
+      const both = compileBridge({...target, recovery: {slotHashes: [slotHash(committed), slotHash(key())], threshold: 1}})
+      expect(() => assertRoleSeparation(both, GOLDEN.target.redeem_script_hex)).to.throw('a recovery slot commits to an attestation or TEE key')
+    }
+  })
+
+  it('reads the hashed recovery branch and refuses malformed slots', () => {
+    const target = parseBridgeScript(GOLDEN.target.redeem_script_hex)
+    expect(target.recovery.slotHashes).to.have.length(3)
+    expect(target.recovery.slotHashes.every(hash => /^[\da-f]{40}$/.test(hash))).to.equal(true)
+    expect(target.recovery.threshold).to.equal(2)
+    expect(GOLDEN.target.redeem_script_hex.length / 2).to.equal(77 + 34 * (target.attestation.keys.length + target.recovery.slotHashes.length))
+    const duplicate = compileBridge({...target, recovery: {slotHashes: [target.recovery.slotHashes[0], target.recovery.slotHashes[0]], threshold: 1}})
+    expect(() => parseBridgeScript(duplicate)).to.throw('duplicate recovery slot')
+    expect(() => parseBridgeScript(compileBridge({...target, recovery: {slotHashes: target.recovery.slotHashes, threshold: 4}}))).to.throw('Recovery threshold')
+    // The multisig recovery branch of releases before Core #2051 is refused.
+    const legacy = Buffer.from(script.compile([Buffer.from(target.namespace, 'hex'), op.OP_DROP, op.OP_IF, op.OP_1, Buffer.from(target.attestation.keys[0], 'hex'), op.OP_1, op.OP_CHECKMULTISIGVERIFY,
+      Buffer.from(target.tee, 'hex'), op.OP_CHECKSIGVERIFY, op.OP_ELSE, script.number.encode(target.timelock), op.OP_CHECKLOCKTIMEVERIFY, op.OP_DROP,
+      op.OP_1, Buffer.from(key(), 'hex'), op.OP_1, op.OP_CHECKMULTISIGVERIFY, op.OP_ENDIF, op.OP_1])).toString('hex')
+    expect(() => parseBridgeScript(legacy)).to.throw()
   })
 })
 

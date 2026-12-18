@@ -9,13 +9,37 @@ For the general command sequence, see [CLI setup order](setup-order.md).
 
 ## Matching Core release
 
-The generated configuration targets Core `v0.3.0-beta.10` (`CORE_DOCKER_DEFAULT_TAG`).
-Older Core images reject it: beta.8 and beta.9 refuse the withdrawal-processor
-`[transitions]` section, and beta.8 also fails on a cutover that sets
+The generated configuration targets Core `v0.3.0-beta.11` (`CORE_DOCKER_DEFAULT_TAG`).
+Older Core images reject it: beta.10 and earlier have no hybrid signer transport
+key (Core #2018), no bridge history `opening_kind` (Core #2055) and no hashed
+recovery (Core #2051); beta.8 and beta.9 also refuse the withdrawal-processor
+`[transitions]` section, and beta.8 fails on a cutover that sets
 `endpoint_block_hash` (it still requires `state_root`) and refuses a genesis
 with `tsukiV2Time`. Move every Core service
-image to beta.10 together with this CLI; do not pin an individual service to an
+image to beta.11 together with this CLI; do not pin an individual service to an
 older Core tag.
+
+## Core v0.3.0-beta.11 changes
+
+- **Hashed recovery (Core #2051).** The bridge script's recovery branch holds
+  the `HASH160` of each holder's compressed public key instead of the key.
+  `bridge.recovery.slotHashes` replaces `bridge.recovery.publicKeys`, which is
+  refused; holders hand over hash cards from `scrollsdk helper recovery-key`.
+  The generated `setup_defaults.toml` and `GenerateBridgeInfo.toml` carry
+  `recovery_slot_count` / `recovery_slot_hashes` and `[default.recovery]
+  slot_hashes`; Core refuses the retired `recovery_key_count` and
+  `recovery_pubkeys`, and the managed helper removes them from an existing
+  `setup_defaults.toml`. A Bridge created before beta.11 keeps its old script
+  form: moving it to beta.11 means a new genesis or a reopening, as Core's
+  testnet reopening runbook describes.
+- **New databases.** beta.11 refuses the shared and replay databases of earlier
+  releases. Start upgraded services on new databases.
+- **Proof identities (Core #2108).** The range-aggregation commitment and the
+  CubeSigner verifier policy hash moved. Take `identity.env` from the beta.11
+  `proof-preparation-producer`, prepare new proof materials, and publish a new
+  verifier policy version for each TEE key.
+- **Preparation plans** are now `scrollsdk/preparation/v8`: a plan made by an
+  earlier CLI carries recovery public keys and is not resumed.
 
 ## Matching contracts release
 
@@ -49,8 +73,8 @@ not certify the current default release.
 
 ## Core v0.3.0-beta.10 inputs
 
-The CLI defaults Core service images to `v0.3.0-beta.10` and checks these
-inputs before they reach a service that would refuse them:
+These checks came with Core `v0.3.0-beta.10` and still apply to beta.11. The
+CLI checks these inputs before they reach a service that would refuse them:
 
 - `ethereumDa.batch.cutover.stateRoot` was replaced by
   `ethereumDa.batch.cutover.endpointBlockHash` (Core beta.9; the submitter's

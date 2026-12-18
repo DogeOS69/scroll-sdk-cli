@@ -11,6 +11,7 @@ import type {DeploymentSpec} from '../../src/types/deployment-spec.js'
 
 import {buildTsoSigners} from '../../src/commands/setup/prep-charts.js'
 import {generateDogeConfigToml, generateSetupDefaultsToml, normalizeDeploymentSpec, validateDeploymentSpec} from '../../src/utils/deployment-spec-generator.js'
+import {recoverySlotHash, sameXSlotHashes} from '../../src/utils/recovery-slots.js'
 import {resolveSpecAttestationSigners} from '../../src/utils/spec-attestation-signers.js'
 import {assertSignerTransportChartVersion} from '../../src/utils/spec-bootstrap.js'
 import {generateValuesFiles, generateWithdrawalProcessorValues} from '../../src/utils/values-generator.js'
@@ -48,19 +49,34 @@ describe('spec attestation signer public identities', () => {
     }
   })
 
-  it('projects recovery keys in order and derives their count from the list', () => {
+  it('projects recovery slot hashes in order and derives their count from the list', () => {
     const spec = fixture()
-    spec.bridge.recovery = {publicKeys: Array.from({length: 3}, () => new bitcore.PrivateKey().toPublicKey().toString()), threshold: 2, timelock: 1_234_567}
+    spec.bridge.recovery = {slotHashes: Array.from({length: 3}, () => recoverySlotHash(new bitcore.PrivateKey().toPublicKey().toString())), threshold: 2, timelock: 1_234_567}
     const setup = toml.parse(generateSetupDefaultsToml(spec))
-    expect(setup.recovery_pubkeys).to.deep.equal(spec.bridge.recovery.publicKeys)
-    expect(setup.recovery_key_count).to.equal(3)
+    expect(setup.recovery_slot_hashes).to.deep.equal(spec.bridge.recovery.slotHashes)
+    expect(setup.recovery_slot_count).to.equal(3)
+    expect(setup).not.to.have.any.keys('recovery_pubkeys', 'recovery_key_count')
     expect(setup.recovery_threshold).to.equal(2)
     expect(setup.timelock).to.equal(1_234_567)
     expect(validateDeploymentSpec(spec).valid).to.equal(true)
-    spec.bridge.recovery.publicKeys[1] = spec.bridge.recovery.publicKeys[0]
-    expect(validateDeploymentSpec(spec).errors.some(error => error.path === 'bridge.recovery.publicKeys')).to.equal(true)
-    spec.bridge.recovery.publicKeys[1] = 'NONFUNCTIONAL_INVALID_KEY'
-    expect(validateDeploymentSpec(spec).errors.some(error => error.path === 'bridge.recovery.publicKeys')).to.equal(true)
+    const errors = () => validateDeploymentSpec(spec).errors.filter(error => error.path === 'bridge.recovery.slotHashes').map(error => error.message).join('\n')
+    const [saved] = spec.bridge.recovery.slotHashes
+    spec.bridge.recovery.slotHashes[1] = saved
+    expect(errors()).to.include('slots 1 and 2 commit to the same hash')
+    const holder = new bitcore.PrivateKey().toPublicKey().toString()
+    spec.bridge.recovery.slotHashes[1] = holder
+    expect(errors()).to.include('looks like a public key')
+    spec.bridge.recovery.slotHashes[1] = saved.toUpperCase()
+    expect(errors()).to.include('40 lowercase hex')
+    // No slot may commit to an attestation or TEE key, nor to its negation.
+    spec.bridge.recovery.slotHashes[1] = recoverySlotHash(spec.bridge.attestation.signers![0].attestationPubkey)
+    expect(errors()).to.include('attestation key')
+    const tee = new bitcore.PrivateKey().toPublicKey().toString()
+    spec.bridge.cubesigner = {...spec.bridge.cubesigner, publicKey: tee}
+    spec.bridge.recovery.slotHashes[1] = sameXSlotHashes(tee)[1]
+    expect(errors()).to.include('negation of TEE key')
+    spec.bridge.recovery.slotHashes[1] = recoverySlotHash(holder)
+    expect(errors()).to.equal('')
     spec.bridge.recovery.threshold = 4
     expect(validateDeploymentSpec(spec).errors.some(error => error.path === 'bridge.recovery')).to.equal(true)
   })

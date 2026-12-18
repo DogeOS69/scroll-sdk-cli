@@ -51,7 +51,8 @@ describe('DeploymentSpec field validation', () => {
       [{bridge: {thresholds: {}}}, 'bridge.thresholds', 'bridge.recovery.threshold'],
       [{bridge: {teePubkey: 'NONFUNCTIONAL_PLACEHOLDER'}}, 'bridge.teePubkey', 'bridge.cubesigner.publicKey'],
       [{bridge: {timelock: 1000}}, 'bridge.timelock', 'bridge.recovery.timelock'],
-      [{preparation: {bridge: {production: {recoveryPublicKeys: []}}}}, 'preparation.bridge.production.recoveryPublicKeys', 'bridge.recovery.publicKeys'],
+      [{preparation: {bridge: {production: {recoveryPublicKeys: []}}}}, 'preparation.bridge.production.recoveryPublicKeys', 'bridge.recovery.slotHashes'],
+      [{bridge: {recovery: {publicKeys: []}}}, 'bridge.recovery.publicKeys', 'hash card'],
     ] as const) {
       expect(validateDeploymentSpecFields(input).find(error => error.path === field)?.message).to.include(target)
     }

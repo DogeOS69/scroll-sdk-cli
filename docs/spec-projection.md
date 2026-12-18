@@ -5,16 +5,14 @@ For resumable orchestration of the full preparation sequence, see
 
 
 DeploymentSpec generation and `setup prep-charts` share the following inputs.
-The core service image fallback is `v0.3.0-beta.10`; explicit image overrides
+The core service image fallback is `v0.3.0-beta.11`; explicit image overrides
 remain authoritative. Contracts use `dogeos-v0.3.0-rc.12`. Reth is independently
 released and does not inherit the Core tag. It defaults to
-`dogeos69/rollup-node:tsuki-v0.14.3@sha256:83fc65bf2457732522e18395b25dcf3b53e5d80b6963af3a6ded9b1f41c1a961`,
-the TsukiV2 (codec v12) image that Core `v0.3.0-beta.10` pins for its e2e
-harness. Core qualifies that image as a harness process/mock image only: real
-proving needs a separately qualified rollup-node image. Select it with
-`images.services.l2Sequencer`, `images.services.l2Rpc` and
-`images.services.l2Bootnode`. The previous default, `v0.3.0-beta.2`, predates
-TsukiV2.
+`dogeos69/rollup-node:v0.3.0-beta.11@sha256:3093903e7ccf400e69083e7c3e162864b703cc00ba79d1dd790fab4f176563d1`,
+the dogeos-rollup-node release that Core `v0.3.0-beta.11` is deployed with
+(TsukiV2, codec v12). It replaces `tsuki-v0.14.3`, which Core pinned only for its
+e2e harness. Select another image with `images.services.l2Sequencer`,
+`images.services.l2Rpc` and `images.services.l2Bootnode`, by digest.
 
 ## Frontend live deposit destination
 
