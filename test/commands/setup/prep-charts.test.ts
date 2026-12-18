@@ -58,10 +58,11 @@ import {mergeRotationSigners} from '../../../src/utils/rotation-operations.js'
 import { ensureWithdrawalProofActivationSwitch } from '../../../src/utils/withdrawal-config.js'
 import {restoreProcessEnv} from '../../helpers/process-env.js'
 
-// The governance portal's mainnet rotation export golden: 3 current signers rotating to 4 targets.
+// The governance portal's mainnet rotation export golden: 3 current signers rotating to 4 targets,
+// with the transport_mldsa_pubkey the portal does not export yet (dogeos-core #2018).
 const ROTATION = validateRotationExport(JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '../../fixtures/rotation-export/mainnet-example.json'), 'utf8')))
-const rotationEntry = (signer: {public_key: string; transport_pubkey: string}) => ({delivery: 'pull', network: 'mainnet', publicKeyOverride: signer.public_key, roles: ['Attestation'], signatureMode: 'ecdsa', transportPubkey: signer.transport_pubkey})
-const importedOriginals = ROTATION.current.signers.map((signer, index) => ({id: `old-${index}`, publicKey: signer.public_key, transportPubkey: signer.transport_pubkey}))
+const rotationEntry = (signer: {public_key: string; transport_mldsa_pubkey?: string; transport_pubkey: string}) => ({delivery: 'pull', network: 'mainnet', publicKeyOverride: signer.public_key, roles: ['Attestation'], signatureMode: 'ecdsa', transportMldsaPubkey: signer.transport_mldsa_pubkey, transportPubkey: signer.transport_pubkey})
+const importedOriginals = ROTATION.current.signers.map((signer, index) => ({id: `old-${index}`, publicKey: signer.public_key, transportMldsaPubkey: signer.transport_mldsa_pubkey!, transportPubkey: signer.transport_pubkey}))
 const importedConfig = {attestationSigner: {activeSignerIds: importedOriginals.map(signer => signer.id), external: importedOriginals, mode: 'external' as const, threshold: 2}, network: 'mainnet' as const}
 
 const VALID_PREP_CUTOVER = {
@@ -338,9 +339,9 @@ describe('setup prep-charts external attestation signer routing', () => {
       attestationSigner: {
         activeSignerIds: ['partner-a'],
         external: [
-          {id: 'partner-a', publicKey: `02${'22'.repeat(32)}`, transportPubkey: `03${'33'.repeat(32)}`},
+          {id: 'partner-a', publicKey: `02${'22'.repeat(32)}`, transportMldsaPubkey: 'a3'.repeat(1952), transportPubkey: `03${'33'.repeat(32)}`},
           // Imported but not yet active (e.g. an upcoming rotation key) is still registered.
-          {id: 'partner-b', publicKey: `02${'44'.repeat(32)}`, transportPubkey: `03${'55'.repeat(32)}`},
+          {id: 'partner-b', publicKey: `02${'44'.repeat(32)}`, transportMldsaPubkey: 'a5'.repeat(1952), transportPubkey: `03${'55'.repeat(32)}`},
         ],
         mode: 'external',
         threshold: 1,
@@ -369,8 +370,8 @@ describe('setup prep-charts external attestation signer routing', () => {
         signatureMode: 'ecdsa',
         uri: 'http://cubesigner-signer:3000',
       },
-      {delivery: 'pull', network: 'testnet', publicKeyOverride: `02${'22'.repeat(32)}`, roles: ['Attestation'], signatureMode: 'ecdsa', transportPubkey: `03${'33'.repeat(32)}`},
-      {delivery: 'pull', network: 'testnet', publicKeyOverride: `02${'44'.repeat(32)}`, roles: ['Attestation'], signatureMode: 'ecdsa', transportPubkey: `03${'55'.repeat(32)}`},
+      {delivery: 'pull', network: 'testnet', publicKeyOverride: `02${'22'.repeat(32)}`, roles: ['Attestation'], signatureMode: 'ecdsa', transportMldsaPubkey: 'a3'.repeat(1952), transportPubkey: `03${'33'.repeat(32)}`},
+      {delivery: 'pull', network: 'testnet', publicKeyOverride: `02${'44'.repeat(32)}`, roles: ['Attestation'], signatureMode: 'ecdsa', transportMldsaPubkey: 'a5'.repeat(1952), transportPubkey: `03${'55'.repeat(32)}`},
     ])
   })
 
@@ -378,7 +379,7 @@ describe('setup prep-charts external attestation signer routing', () => {
     const signers = buildTsoSigners({
       attestationSigner: {
         activeSignerIds: ['partner-a'],
-        external: [{id: 'partner-a', publicKey: `02${'22'.repeat(32)}`, transportPubkey: `03${'33'.repeat(32)}`}],
+        external: [{id: 'partner-a', publicKey: `02${'22'.repeat(32)}`, transportMldsaPubkey: 'a3'.repeat(1952), transportPubkey: `03${'33'.repeat(32)}`}],
         mode: 'external',
         threshold: 1,
       },
@@ -407,7 +408,7 @@ describe('setup prep-charts external attestation signer routing', () => {
 
   it('keeps registered attestation signers instead of rebuilding them from imported descriptors', () => {
     const tee = {delivery: 'push' as const, network: 'mainnet', publicKeyOverride: `02${'11'.repeat(32)}`, roles: ['Correctness' as const], signatureMode: 'ecdsa' as const, uri: 'http://cubesigner-signer:3000'}
-    const pull = (pub: string, transport: string, network = 'mainnet') => ({delivery: 'pull' as const, network, publicKeyOverride: pub, roles: ['Attestation' as const], signatureMode: 'ecdsa' as const, transportPubkey: transport})
+    const pull = (pub: string, transport: string, network = 'mainnet', mldsa = transport.slice(2, 4).repeat(1952)) => ({delivery: 'pull' as const, network, publicKeyOverride: pub, roles: ['Attestation' as const], signatureMode: 'ecdsa' as const, transportMldsaPubkey: mldsa, transportPubkey: transport})
     const registeredByRotation = pull(`02${'66'.repeat(32)}`, `03${'77'.repeat(32)}`)
     const imported = pull(`02${'22'.repeat(32)}`, `03${'33'.repeat(32)}`)
     const staleTee = {...tee, publicKeyOverride: `02${'99'.repeat(32)}`}
@@ -418,6 +419,17 @@ describe('setup prep-charts external attestation signer routing', () => {
     // Once WP values hold attestation entries they are the registry: imported descriptors are not consulted.
     const registered = pull(imported.publicKeyOverride, `03${'88'.repeat(32)}`)
     expect(mergeTsoSigners([registered], [tee, imported])).to.deep.equal([tee, registered])
+  })
+
+  it('never changes the transport keys of a registered entry, with or without an ML-DSA key', () => {
+    const tee = {delivery: 'push' as const, network: 'mainnet', publicKeyOverride: `02${'11'.repeat(32)}`, roles: ['Correctness' as const], signatureMode: 'ecdsa' as const, uri: 'http://cubesigner-signer:3000'}
+    const reimported = {delivery: 'pull' as const, network: 'mainnet', publicKeyOverride: `02${'22'.repeat(32)}`, roles: ['Attestation' as const], signatureMode: 'ecdsa' as const, transportMldsaPubkey: 'a4'.repeat(1952), transportPubkey: `03${'44'.repeat(32)}`}
+    const legacy = {delivery: 'pull', network: 'dogecoin', publicKeyOverride: `02${'22'.repeat(32)}`.toUpperCase(), roles: ['Attestation'], signatureMode: 'ecdsa', transportPubkey: `03${'33'.repeat(32)}`}
+    const orphan = {...legacy, network: 'mainnet', publicKeyOverride: `02${'66'.repeat(32)}`}
+    expect(mergeTsoSigners([legacy, orphan], [tee, reimported])).to.deep.equal([tee, {...legacy, network: 'mainnet'}, orphan])
+    // doge-config can be older than the WP values; it must not bring an old transport key back.
+    const stale = {...reimported, transportMldsaPubkey: undefined, transportPubkey: `03${'55'.repeat(32)}`}
+    expect(mergeTsoSigners([reimported], [tee, stale as any])).to.deep.equal([tee, reimported])
   })
 
   it('seeds attestation entries from the imported signers on initial onboarding only', () => {

@@ -13,6 +13,7 @@ import {generateDogeConfigToml, normalizeDeploymentSpec} from '../../src/utils/d
 import {reconcileEthereumRpcSecrets} from '../../src/utils/ethereum-rpc-secrets.js'
 import {reconcileExternalSecretFiles, reconcileExternalSecretReferences} from '../../src/utils/external-secret-references.js'
 import {generateValuesFiles, getSecretProviderConfig} from '../../src/utils/values-generator.js'
+import {mldsaPublicKey} from '../helpers/transport-keys.js'
 
 const cliRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const PREFIX = 'example-org/example-deployment'
@@ -83,7 +84,7 @@ describe('reconcileExternalSecretReferences', () => {
       .replaceAll('$ENV:OWNER_ADDRESS', '0x0000000000000000000000000000000000000001')
       .replaceAll(/\$ENV:[A-Z_a-z]\w*/g, 'NONFUNCTIONAL_TEST_PLACEHOLDER')) as DeploymentSpec)
     spec.contracts.feeVaultDogeRecipientAddress = new bitcore.PrivateKey(null, bitcore.Networks.testnet).toAddress().toString()
-    spec.bridge.attestation.signers = [0, 1, 2].map(index => ({attestationPubkey: new bitcore.PrivateKey().toPublicKey().toString(), name: `partner-${index}`, transportPubkey: new bitcore.PrivateKey().toPublicKey().toString()}))
+    spec.bridge.attestation.signers = [0, 1, 2].map(index => ({attestationPubkey: new bitcore.PrivateKey().toPublicKey().toString(), name: `partner-${index}`, transportMldsaPubkey: mldsaPublicKey(), transportPubkey: new bitcore.PrivateKey().toPublicKey().toString()}))
     spec.bridge.attestation.threshold = 2
     spec.infrastructure.aws.region = 'ap-southeast-1'
     spec.preparation = {bridge: {image: 'fixture', mode: 'helper'}, secretUpload: {awsRegion: 'ap-southeast-2', provider: 'aws'}}

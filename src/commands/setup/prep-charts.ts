@@ -81,6 +81,7 @@ import {
   isAwsKmsSigner,
   isLocalSigner,
 } from '../../utils/signer-roles.js'
+import {assertSignerTransportChartVersion} from '../../utils/spec-bootstrap.js'
 import {writeHelmValues} from '../../utils/spec-helm-values.js'
 import {specDstackController} from '../../utils/spec-kubernetes-target.js'
 import {reconcileScrollMonitorStatusPage} from '../../utils/status-page-values.js'
@@ -124,6 +125,8 @@ export interface TsoSignerEntry {
   /** Exactly one role today; a list so one key can later serve two scripts. */
   roles: Array<'Attestation' | 'Correctness'>
   signatureMode: 'ecdsa' | 'shadowfork_sentinel'
+  /** ML-DSA-65 transport key; set with transportPubkey (dogeos-core #2018). */
+  transportMldsaPubkey?: string
   transportPubkey?: string
   /** Push delivery only. */
   uri?: string
@@ -196,6 +199,8 @@ export function buildFrontendExternalUrlUpdates(
  * (initial onboarding); after that every existing attestation entry is kept
  * with a canonical network name and nothing is re-added, so a retired key
  * stays retired. The Correctness (CubeSigner) entry is always rebuilt.
+ * New transport keys for a registered signer go through
+ * `setup attestation-signer --update-transport`, never through this merge.
  */
 export function mergeTsoSigners(existing: unknown[], built: TsoSignerEntry[]): TsoSignerEntry[] {
   const kept = (existing as TsoSignerEntry[]).filter(entry => entry?.roles?.includes('Attestation')).map(entry => ({...entry, network: canonicalDogecoinNetwork(entry.network)}))
@@ -248,6 +253,7 @@ export function buildTsoSigners(config: Pick<DogeConfig, 'attestationSigner' | '
     publicKeyOverride: signer.publicKey,
     roles: ['Attestation'],
     signatureMode: 'ecdsa',
+    transportMldsaPubkey: signer.transportMldsaPubkey,
     transportPubkey: signer.transportPubkey,
   }))
   return [...teeSigners, ...attestationSigners]
@@ -2877,12 +2883,14 @@ export default class SetupPrepCharts extends Command {
           // start_block stays operator-owned after the first run, as the WP's indexer start is.
           l2: {start_block: chain.l2.start_block, ...productionYaml.config?.l2, message_queue_address: chain.l2.message_queue_address, rpc_url: chain.l2.rpc_url},
           network: config.network,
+          // An operator's upgrade_genesis declaration for a reopening survives.
+          opening_kind: productionYaml.config?.opening_kind || config.opening_kind,
         }
         productionYaml.enableServiceLinks = false
         ensureNamedSecretRef(productionYaml, `${HISTORY_SERVICE}-secret-env`, changes)
         if (before !== JSON.stringify(productionYaml)) {
           updated = true
-          changes.push({key: 'history config', newValue: 'deployment network, indexer boundary, Ethereum inbox and L2 indexer', oldValue: 'previous configuration'})
+          changes.push({key: 'history config', newValue: `deployment network, opening kind ${productionYaml.config.opening_kind}, indexer boundary, Ethereum inbox and L2 indexer`, oldValue: 'previous configuration'})
         }
       }
       else if (chartName === 'l1-interface') {
@@ -3772,6 +3780,7 @@ export default class SetupPrepCharts extends Command {
     }
 
     const makefileContent = fs.readFileSync(makefilePath, 'utf8')
+    assertSignerTransportChartVersion(makefileContent, this.dogeConfig.attestationSigner?.external)
     const installCommands = parseHelmUpgradeRecipes(makefileContent)
 
     if (installCommands.length === 0) {

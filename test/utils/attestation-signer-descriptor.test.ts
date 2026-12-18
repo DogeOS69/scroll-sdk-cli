@@ -6,6 +6,7 @@ import path from 'node:path'
 
 import {
   ATTESTATION_SIGNER_DESCRIPTOR_SCHEMA,
+  SIGNER_TRANSPORT_AUTH_SUITE,
   assertCompressedSecp256k1PublicKey,
   fetchSignerHealth,
   loadAttestationSignerDescriptor,
@@ -17,6 +18,8 @@ import {
 // Deterministic valid compressed secp256k1 keys (G and 2G).
 const VALID_PUBKEY = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'
 const TRANSPORT_PUBKEY = '02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5'
+// Shape-only ML-DSA-65 public key (1952 bytes).
+const MLDSA_PUBKEY = 'a1'.repeat(1952)
 
 function validDescriptor(): Record<string, unknown> {
   return {
@@ -24,13 +27,15 @@ function validDescriptor(): Record<string, unknown> {
     network: 'testnet',
     publicKey: VALID_PUBKEY,
     schema: ATTESTATION_SIGNER_DESCRIPTOR_SCHEMA,
+    transportAuthSuite: SIGNER_TRANSPORT_AUTH_SUITE,
+    transportMldsaPubkey: MLDSA_PUBKEY,
     transportPubkey: TRANSPORT_PUBKEY,
   }
 }
 
 describe('attestation-signer descriptor contract', () => {
   it('accepts a well-formed descriptor and normalizes key case', () => {
-    const raw = { ...validDescriptor(), publicKey: VALID_PUBKEY.toUpperCase(), transportPubkey: TRANSPORT_PUBKEY.toUpperCase() }
+    const raw = { ...validDescriptor(), publicKey: VALID_PUBKEY.toUpperCase(), transportMldsaPubkey: MLDSA_PUBKEY.toUpperCase(), transportPubkey: TRANSPORT_PUBKEY.toUpperCase() }
     const descriptor = validateAttestationSignerDescriptor(raw, 'test')
     expect(descriptor).to.deep.equal(validDescriptor())
   })
@@ -48,6 +53,22 @@ describe('attestation-signer descriptor contract', () => {
     expect(() => validateAttestationSignerDescriptor(withoutTransport, 'test')).to.throw(/transportPubkey must be a non-empty string/)
     expect(() => validateAttestationSignerDescriptor({ ...validDescriptor(), transportPubkey: '02deadbeef' }, 'test')).to.throw(/transportPubkey.*compressed/)
     expect(() => validateAttestationSignerDescriptor({ ...validDescriptor(), transportPubkey: VALID_PUBKEY }, 'test')).to.throw(/must differ/)
+  })
+
+  it('requires the ML-DSA-65 transport key and the fixed suite', () => {
+    const withoutMldsa = validDescriptor()
+    delete withoutMldsa.transportMldsaPubkey
+    expect(() => validateAttestationSignerDescriptor(withoutMldsa, 'test')).to.throw(/transportMldsaPubkey must be a non-empty string/)
+    expect(() => validateAttestationSignerDescriptor({ ...validDescriptor(), transportMldsaPubkey: MLDSA_PUBKEY.slice(2) }, 'test')).to.throw(/ML-DSA-65 public key/)
+    expect(() => validateAttestationSignerDescriptor({ ...validDescriptor(), transportMldsaPubkey: `zz${MLDSA_PUBKEY.slice(2)}` }, 'test')).to.throw(/ML-DSA-65 public key/)
+    expect(() => validateAttestationSignerDescriptor({ ...validDescriptor(), transportAuthSuite: 'dogeos-signer-auth-v0-secp256k1' }, 'test')).to.throw(/transportAuthSuite must be/)
+  })
+
+  it('refuses a v1 descriptor, which has no ML-DSA-65 transport key', () => {
+    const v1 = validDescriptor()
+    delete v1.transportAuthSuite
+    delete v1.transportMldsaPubkey
+    expect(() => validateAttestationSignerDescriptor({ ...v1, schema: 'dogeos/attestation-signer-descriptor/v1' }, 'test')).to.throw(/generate-transport-key/)
   })
 
   it('rejects a wrong or missing schema marker', () => {

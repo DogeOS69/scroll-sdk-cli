@@ -68,6 +68,7 @@ describe('DogeOS bridge history integration', () => {
       ethereum: {start_block: 0},
       l2: {message_queue_address: '0x5300000000000000000000000000000000000000', rpc_url: 'http://l2-rpc:8545', start_block: 0},
       network: 'testnet',
+      opening_kind: 'fresh_genesis',
     })
     const secret = values.externalSecrets[`${HISTORY_SERVICE}-secret-env`]
     expect(secret.provider).to.equal('aws')

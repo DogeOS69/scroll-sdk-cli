@@ -1012,7 +1012,7 @@ export function generateWithdrawalProcessorValues(spec: DeploymentSpec): string 
   ensureWithdrawalChartWiring(values)
   if (attestation) values.tsoSigners = attestation.external.map(signer => ({
     delivery: 'pull', network: canonicalDogecoinNetwork(spec.dogecoin.network), publicKeyOverride: signer.publicKey,
-    roles: ['Attestation'], signatureMode: 'ecdsa', transportPubkey: signer.transportPubkey,
+    roles: ['Attestation'], signatureMode: 'ecdsa', transportMldsaPubkey: signer.transportMldsaPubkey, transportPubkey: signer.transportPubkey,
   }))
   ensureWithdrawalProofActivationSwitch(
     values,

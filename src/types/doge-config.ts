@@ -58,6 +58,8 @@ export interface DogeConfig {
     external?: Array<{
       id: string
       publicKey: string
+      /** ML-DSA-65 transport key, pinned with transportPubkey (dogeos-core #2018). */
+      transportMldsaPubkey: string
       transportPubkey: string
     }>
     /** Legacy in-cluster provisioning only; absent for external signers. */

@@ -180,9 +180,11 @@ bridge:
       - name: partner-c
         attestationPubkey: REPLACE_WITH_PARTNER_C_ATTESTATION_PUBLIC_KEY
         transportPubkey: REPLACE_WITH_PARTNER_C_TRANSPORT_PUBLIC_KEY
+        transportMldsaPubkey: REPLACE_WITH_PARTNER_C_ML_DSA_65_TRANSPORT_PUBLIC_KEY
       - name: partner-a
         attestationPubkey: REPLACE_WITH_PARTNER_A_ATTESTATION_PUBLIC_KEY
         transportPubkey: REPLACE_WITH_PARTNER_A_TRANSPORT_PUBLIC_KEY
+        transportMldsaPubkey: REPLACE_WITH_PARTNER_A_ML_DSA_65_TRANSPORT_PUBLIC_KEY
     threshold: 1
 ```
 

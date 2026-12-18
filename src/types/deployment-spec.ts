@@ -595,8 +595,11 @@ export interface EthereumDaInboxWorkerConfig {
 export interface BridgeConfig {
   /** Partner identities and the bootstrap cohort. Runtime rotations are chain state. */
   attestation: {
-    /** Initial members in Bridge public-key order, with paired transport identities. */
-    signers: Array<{attestationPubkey: string; name: string; transportPubkey: string}>
+    /**
+     * Initial members in Bridge public-key order, with paired transport identities: the
+     * secp256k1 and ML-DSA-65 transport keys from each signer's --print-identity descriptor.
+     */
+    signers: Array<{attestationPubkey: string; name: string; transportMldsaPubkey: string; transportPubkey: string}>
     /** Required signatures from the initial members. */
     threshold: number
   }

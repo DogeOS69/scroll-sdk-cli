@@ -21,7 +21,7 @@ Secret 管理服务中；示例中的 `$ENV:VAR_NAME` 表示运行时环境变�
 | proof-coordinator | 调度证明和材料；mock generation 在进程内生成 mock proof。 |
 | prover-worker | real generation 的独立 Worker；镜像身份必须与所选 release 和 bake 相符。 |
 | attestation-signer | 合作方运营的证据校验和签名服务；合作方负责其 RPC quorum 与轮换策略。 |
-| tso-service | 登记 attestation/transport 公钥，接受外部 signer 主动发起的签名 poll 和回调；不主动连接这些外部 signer。 |
+| tso-service | 登记 attestation 公钥和 transport 公钥（secp256k1 与 ML-DSA-65 各一把），接受外部 signer 主动发起的签名 poll 和回调；不主动连接这些外部 signer。 |
 
 ## 身份与 Bridge 前置准备
 
@@ -42,8 +42,8 @@ scrollsdk setup aws --dir deployment
 Reth 身份。详见 [keystore](keystore.md)。
 
 合作方在自己的运行环境完成 `signer init`、`--print-identity`、
-`signer init --identity`，生成包含 attestation 和 transport 公钥的公开
-descriptor。beta.6 使用 pull delivery，signer 主动连接 TSO；无需提供 signer
+`signer init --identity`，生成包含 attestation 公钥和两把 transport 公钥
+（secp256k1、ML-DSA-65，dogeos-core #2018 起必需）的公开 descriptor。beta.6 使用 pull delivery，signer 主动连接 TSO；无需提供 signer
 endpoint，也无需开放入站签名端口。桥运营方收集 descriptor 后执行
 `scrollsdk setup attestation-signer`，在 Bridge 创世前确定初始 keyset。
 Partner kit 的 `4040`（本机 preflight）和 `9100`（本机 metrics）默认仅绑定

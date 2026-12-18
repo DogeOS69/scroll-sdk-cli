@@ -12,7 +12,9 @@ import type {DeploymentSpec} from '../../src/types/deployment-spec.js'
 import {buildTsoSigners} from '../../src/commands/setup/prep-charts.js'
 import {generateDogeConfigToml, generateSetupDefaultsToml, normalizeDeploymentSpec, validateDeploymentSpec} from '../../src/utils/deployment-spec-generator.js'
 import {resolveSpecAttestationSigners} from '../../src/utils/spec-attestation-signers.js'
+import {assertSignerTransportChartVersion} from '../../src/utils/spec-bootstrap.js'
 import {generateValuesFiles, generateWithdrawalProcessorValues} from '../../src/utils/values-generator.js'
+import {mldsaPublicKey} from '../helpers/transport-keys.js'
 
 const cliRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 function fixture(): DeploymentSpec {
@@ -20,7 +22,7 @@ function fixture(): DeploymentSpec {
     .replaceAll('$ENV:OWNER_ADDRESS', '0x0000000000000000000000000000000000000001')
     .replaceAll(/\$ENV:[A-Z_a-z]\w*/g, 'NONFUNCTIONAL_TEST_PLACEHOLDER')) as DeploymentSpec)
   spec.contracts.feeVaultDogeRecipientAddress = new bitcore.PrivateKey(null, bitcore.Networks.testnet).toAddress().toString()
-  spec.bridge.attestation.signers = [2, 0, 1].map(index => ({attestationPubkey: new bitcore.PrivateKey().toPublicKey().toString(), name: `partner-${index}`, transportPubkey: new bitcore.PrivateKey().toPublicKey().toString()}))
+  spec.bridge.attestation.signers = [2, 0, 1].map(index => ({attestationPubkey: new bitcore.PrivateKey().toPublicKey().toString(), name: `partner-${index}`, transportMldsaPubkey: mldsaPublicKey(), transportPubkey: new bitcore.PrivateKey().toPublicKey().toString()}))
   spec.bridge.attestation.threshold = 2
   return spec
 }
@@ -41,7 +43,7 @@ describe('spec attestation signer public identities', () => {
     expect(values.tsoSigners).to.deep.equal(runtime)
     expect(runtime).to.have.length(3)
     for (const [index, signer] of runtime.entries()) {
-      expect(signer).to.include({delivery: 'pull', network: spec.dogecoin.network, publicKeyOverride: spec.bridge.attestation.signers![index].attestationPubkey, transportPubkey: spec.bridge.attestation.signers![index].transportPubkey})
+      expect(signer).to.include({delivery: 'pull', network: spec.dogecoin.network, publicKeyOverride: spec.bridge.attestation.signers![index].attestationPubkey, transportMldsaPubkey: spec.bridge.attestation.signers![index].transportMldsaPubkey, transportPubkey: spec.bridge.attestation.signers![index].transportPubkey})
       expect(signer).not.to.have.property('uri')
     }
   })
@@ -98,6 +100,9 @@ describe('spec attestation signer public identities', () => {
       (s: DeploymentSpec) => {s.bridge.attestation.signers![1].name = s.bridge.attestation.signers![0].name},
       (s: DeploymentSpec) => {s.bridge.attestation.signers![0].name = 'Not a stable name'},
       (s: DeploymentSpec) => {s.bridge.attestation.signers![0].transportPubkey = s.bridge.attestation.signers![0].attestationPubkey},
+      (s: DeploymentSpec) => {delete (s.bridge.attestation.signers![0] as Partial<{transportMldsaPubkey: string}>).transportMldsaPubkey},
+      (s: DeploymentSpec) => {s.bridge.attestation.signers![0].transportMldsaPubkey = s.bridge.attestation.signers![0].transportMldsaPubkey.slice(2)},
+      (s: DeploymentSpec) => {s.bridge.attestation.signers![1].transportMldsaPubkey = s.bridge.attestation.signers![0].transportMldsaPubkey},
       (s: DeploymentSpec) => {s.bridge.attestation.threshold = 4},
       (s: DeploymentSpec) => {s.bridge.attestation.signers = []},
     ]) {
@@ -114,5 +119,20 @@ describe('spec attestation signer public identities', () => {
     delete spec.preparation
     spec.bridge.attestation.signers[0].network = 'testnet'
     expect(validateDeploymentSpec(spec).errors.some(error => error.path.includes('network'))).to.equal(true)
+  })
+})
+
+describe('WP chart pin for ML-DSA-65 transport keys', () => {
+  it('requires withdrawal-processor chart >= 0.1.30 when the spec pins attestation signers', () => {
+    const {signers} = fixture().bridge.attestation
+    const pin = (version: string) => `WITHDRAWAL_PROCESSOR_CHART_VERSION ?= ${version}\n`
+    expect(() => assertSignerTransportChartVersion(pin('0.1.29'), signers)).to.throw('withdrawal-processor chart >= 0.1.30')
+    expect(() => assertSignerTransportChartVersion(pin('not-a-version'), signers)).to.throw('withdrawal-processor chart >= 0.1.30')
+    expect(() => assertSignerTransportChartVersion(pin('0.1.30'), signers)).not.to.throw()
+    expect(() => assertSignerTransportChartVersion(pin('0.2.0'), signers)).not.to.throw()
+    // Entries from before the ML-DSA key work with any chart.
+    expect(() => assertSignerTransportChartVersion(pin('0.1.29'), [{}])).not.to.throw()
+    // Custom installation flows without a Makefile pin choose their own chart.
+    expect(() => assertSignerTransportChartVersion('', signers)).not.to.throw()
   })
 })

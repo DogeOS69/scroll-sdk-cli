@@ -2,14 +2,18 @@ import {address} from 'bitcoinjs-lib'
 import fs from 'node:fs'
 
 import {KEY_ROTATION_MAX_GRACE_BLOCKS} from '../constants/deployment.js'
-import {assertCompressedSecp256k1PublicKey} from './attestation-signer-descriptor.js'
+import {assertCompressedSecp256k1PublicKey, assertMldsa65PublicKey} from './attestation-signer-descriptor.js'
 import {bridgeHash, parseBridgeScript} from './bridge-rotation.js'
 
 export const ROTATION_EXPORT_SCHEMA = 'dogeos/rotation-export/v1'
 /** The largest stated grace, in Dogecoin blocks. */
 export const MAX_ROTATION_GRACE = KEY_ROTATION_MAX_GRACE_BLOCKS
 
-export interface RotationExportSigner {label: string; public_key: string; transport_pubkey: string}
+/**
+ * `transport_mldsa_pubkey` is the signer's ML-DSA-65 transport key (dogeos-core #2018). It is
+ * optional here so an export can still be inspected, but registering a signer requires it.
+ */
+export interface RotationExportSigner {label: string; public_key: string; transport_mldsa_pubkey?: string; transport_pubkey: string}
 export interface RotateKeyRequest {grace_blocks: null | number; idempotency_key: string; new_bridge_redeem_script_hex: string; new_key_hash: string}
 /** A Dogecoin outpoint as the WP takes it: `0x` and the txid in RPC (display) byte order. */
 export interface LivenessOutpoint {txid: string; vout: number}
@@ -97,6 +101,9 @@ function side(value: unknown, label: 'current' | 'target'): RotationExport['curr
       label: signer.label,
       public_key: assertCompressedSecp256k1PublicKey(text(signer.public_key, /^0[23][\da-f]{64}$/, `${label} public key`), `${label} public key`),
       transport_pubkey: assertCompressedSecp256k1PublicKey(text(signer.transport_pubkey, /^0[23][\da-f]{64}$/, `${label} transport key`), `${label} transport key`),
+      ...(signer.transport_mldsa_pubkey === undefined || signer.transport_mldsa_pubkey === null ? {} : {
+        transport_mldsa_pubkey: assertMldsa65PublicKey(text(signer.transport_mldsa_pubkey, /^[\da-f]+$/, `${label} ML-DSA-65 transport key`), `Rotation export: ${label} ML-DSA-65 transport key`),
+      }),
     }
   })
   if (signers.map(s => s.public_key).join(',') !== parsed.attestation.keys.join(',')) throw new Error(`Rotation export: ${label}.signers differ from the attestation keys of its redeem script`)
@@ -121,6 +128,19 @@ export function assertTransportKeys(signers: RotationExportSigner[]): void {
     const seen = byPublic.get(signer.public_key)
     if (seen !== undefined && seen !== signer.transport_pubkey) throw new Error(`Rotation export: ${signer.label} has a different transport key in the other set`)
     byPublic.set(signer.public_key, signer.transport_pubkey)
+  }
+
+  // The same rules for the ML-DSA-65 transport keys the export carries.
+  const byMldsa = new Map<string, string>()
+  const mldsaByPublic = new Map<string, string | undefined>()
+  for (const signer of signers) {
+    const key = signer.transport_mldsa_pubkey
+    if (mldsaByPublic.has(signer.public_key) && mldsaByPublic.get(signer.public_key) !== key) throw new Error(`Rotation export: ${signer.label} has a different ML-DSA-65 transport key in the other set`)
+    mldsaByPublic.set(signer.public_key, key)
+    if (key === undefined) continue
+    const owner = byMldsa.get(key)
+    if (owner !== undefined && owner !== signer.public_key) throw new Error(`Rotation export: another signer has the same ML-DSA-65 transport key as ${signer.label}`)
+    byMldsa.set(key, signer.public_key)
   }
 }
 

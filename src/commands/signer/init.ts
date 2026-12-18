@@ -248,8 +248,8 @@ export class SignerInitCommand extends Command {
         `ATTESTATION_SIGNER_NETWORK=${flags.network}`,
         `ATTESTATION_SIGNER_POLICY_MODE=${flags.network === 'mainnet' ? 'enforce' : 'observe'}`,
         '# The signer dials out to the TSO and signs every request with a separate',
-        '# transport key: transport.key next to the compose file (32-byte hex,',
-        '# mode 0600, generated with `openssl rand -hex 32`), mounted read-only here.',
+        '# transport key file: transport.key next to the compose file (mode 0600,',
+        '# made by `attestation_signer generate-transport-key`), mounted read-only here.',
         `ATTESTATION_SIGNER_TSO_TRANSPORT_KEY_FILE=${TRANSPORT_KEY_CONTAINER_PATH}`,
         'ATTESTATION_SIGNER_TSO_DELIVERY=pull',
       ]
@@ -291,7 +291,7 @@ export class SignerInitCommand extends Command {
           this.log(chalk.green(`Descriptor written to ${descriptorFile} — send THIS file to the bridge operator.`))
           this.log(chalk.green('Next: send the descriptor to the bridge operator. Start the signer after receiving the canonical post-genesis policy bundle.'))
         } else {
-          this.log(chalk.yellow('Next: generate the transport key with attestation_signer, save its `--print-identity` line to a file, and re-run signer init with --identity <file> to write descriptor.json.'))
+          this.log(chalk.yellow(`Next: generate the transport key with \`attestation_signer generate-transport-key <file>\` (mount it at ${TRANSPORT_KEY_CONTAINER_PATH}), save its \`--print-identity\` line to a file, and re-run signer init with --identity <file> to write descriptor.json.`))
         }
       }
     } catch (error) {

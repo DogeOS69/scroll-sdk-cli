@@ -308,7 +308,7 @@ Rerun signer-session and upload without the flag to finish only those steps.
 the standalone utility. `--non-interactive` alone still resumes the saved stage;
 other material flags without an explicit standalone selector are rejected.
 
-Only `scrollsdk/preparation/v6` plans are supported. Older plans must be replaced
+Only `scrollsdk/preparation/v7` plans are supported. Older plans must be replaced
 by a new plan from the current spec; they are not converted or resumed. `setup apply` is retired;
 use the explicit stage commands. Old schemas and incompatible step layouts fail
 before resource operations, without modifying the saved plan or state. Preserve
@@ -385,6 +385,7 @@ bridge:
       - name: partner-a
         attestationPubkey: REPLACE_WITH_PARTNER_A_ATTESTATION_PUBLIC_KEY
         transportPubkey: REPLACE_WITH_PARTNER_A_TRANSPORT_PUBLIC_KEY
+        transportMldsaPubkey: REPLACE_WITH_PARTNER_A_ML_DSA_65_TRANSPORT_PUBLIC_KEY
       # Add one entry per approved signer.
     threshold: 1
   cubesigner:

@@ -11,6 +11,7 @@ import type {LivenessOutpoint, RotateKeyStatus, RotationExport} from './rotation
 import {canonicalDogecoinNetwork} from './dogecoin-network.js'
 import {isIntentStatus} from './rotation-cluster.js'
 import {assertDeploymentIdentity, assertPredecessor, formatOutpoint, isOutpoint, pinnedCutoffHeight, rotationSigners} from './rotation-export.js'
+import {assertSignerTransportChart} from './spec-bootstrap.js'
 import {WP_VALUES_FILE, isFreshPoll, parseLastPolls} from './tso-signer-polls.js'
 
 /** Runs an external tool (helm, make, kubectl) with extra env; injectable for tests. Throws on failure. */
@@ -25,7 +26,7 @@ export const runTool: Run = (command, args, cwd, env) => execFileSync(command, a
  * no-op, and a key already registered with another transport key (or the
  * reverse, or another role/delivery/network) is an error.
  */
-const REGISTRATION_FIELDS = ['delivery', 'network', 'publicKeyOverride', 'roles', 'signatureMode', 'transportPubkey'].join(',')
+const REGISTRATION_FIELDS = ['delivery', 'network', 'publicKeyOverride', 'roles', 'signatureMode', 'transportMldsaPubkey', 'transportPubkey'].join(',')
 
 export function mergeRotationSigners(existing: unknown, rotation: RotationExport): {added: string[]; signers: any[]} {
   if (!Array.isArray(existing)) throw new Error(`${WP_VALUES_FILE} has no tsoSigners list`)
@@ -33,9 +34,11 @@ export function mergeRotationSigners(existing: unknown, rotation: RotationExport
   const network = canonicalDogecoinNetwork(rotation.network)
   const added: string[] = []
   for (const signer of rotationSigners(rotation)) {
-    const matches = signers.filter((entry: any) => String(entry?.publicKeyOverride ?? '').toLowerCase() === signer.public_key || String(entry?.transportPubkey ?? '').toLowerCase() === signer.transport_pubkey)
+    // The WP refuses a pull signer without its ML-DSA-65 transport key (dogeos-core #2018).
+    if (!signer.transport_mldsa_pubkey) throw new Error(`Signer ${signer.label} (${signer.public_key}) has no transport_mldsa_pubkey in the rotation export; the WP needs it for every pull signer since dogeos-core #2018. Re-export the proposal from a portal that records each signer's ML-DSA-65 transport key; nothing was written`)
+    const matches = signers.filter((entry: any) => String(entry?.publicKeyOverride ?? '').toLowerCase() === signer.public_key || String(entry?.transportPubkey ?? '').toLowerCase() === signer.transport_pubkey || String(entry?.transportMldsaPubkey ?? '').toLowerCase() === signer.transport_mldsa_pubkey)
     if (matches.length === 0) {
-      signers.push({delivery: 'pull', network, publicKeyOverride: signer.public_key, roles: ['Attestation'], signatureMode: 'ecdsa', transportPubkey: signer.transport_pubkey})
+      signers.push({delivery: 'pull', network, publicKeyOverride: signer.public_key, roles: ['Attestation'], signatureMode: 'ecdsa', transportMldsaPubkey: signer.transport_mldsa_pubkey, transportPubkey: signer.transport_pubkey})
       added.push(signer.public_key)
       continue
     }
@@ -43,9 +46,10 @@ export function mergeRotationSigners(existing: unknown, rotation: RotationExport
     // An existing entry must be exactly the registration this command would add.
     const same = (entry: any) => Object.keys(entry).sort().join(',') === REGISTRATION_FIELDS
       && String(entry.publicKeyOverride).toLowerCase() === signer.public_key && String(entry.transportPubkey).toLowerCase() === signer.transport_pubkey
+      && String(entry.transportMldsaPubkey).toLowerCase() === signer.transport_mldsa_pubkey
       && entry.delivery === 'pull' && entry.network === network && entry.signatureMode === 'ecdsa'
       && Array.isArray(entry.roles) && entry.roles.length === 1 && entry.roles[0] === 'Attestation'
-    if (matches.length > 1 || !same(matches[0])) throw new Error(`Signer ${signer.label} (${signer.public_key}) conflicts with an existing tsoSigners entry (another transport key, public key, role, network, signature mode or field); nothing was written`)
+    if (matches.length > 1 || !same(matches[0])) throw new Error(`Signer ${signer.label} (${signer.public_key}) conflicts with an existing tsoSigners entry (another transport key, public key, role, network, signature mode or field); nothing was written. If only its transport keys are new, first run scrollsdk setup attestation-signer --update-transport with its new descriptor`)
   }
 
   return {added, signers}
@@ -55,6 +59,7 @@ export function mergeRotationSigners(existing: unknown, rotation: RotationExport
 function wpChart(deploymentDir: string, run: Run, env: Record<string, string>): string[] {
   const printed = run('make', ['-s', '--no-print-directory', '--eval=rotation-print-wp-chart: ; @echo $(WITHDRAWAL_PROCESSOR_CHART) $(WITHDRAWAL_PROCESSOR_CHART_VERSION)', 'rotation-print-wp-chart'], deploymentDir, env).trim().split(/\s+/)
   if (printed.length !== 2 || !printed[0]) throw new Error('Cannot read WITHDRAWAL_PROCESSOR_CHART and its version from the deployment Makefile')
+  assertSignerTransportChart(printed[1])
   return [printed[0], '--version', printed[1]]
 }
 
@@ -80,11 +85,13 @@ export async function registerRotation(options: RegisterOptions): Promise<Regist
   const install = changed || wanted.some(key => !live.has(key))
   if (install) {
     const merged = yaml.dump({...values, tsoSigners: signers}, {lineWidth: -1, noRefs: true})
+    // Outside the render's catch, so a missing or too old chart keeps its own message.
+    const chart = wpChart(cluster.deploymentDir, run, env)
     // Render the merged values with the chart's own guards before writing anything.
     const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'rotation-register-'))
     try {
       fs.writeFileSync(path.join(scratch, 'values.yaml'), merged, {mode: 0o600})
-      try {run('helm', ['template', 'withdrawal-processor', ...wpChart(cluster.deploymentDir, run, env), '--kube-context', cluster.context, '--namespace', cluster.namespace, '--values', path.join(scratch, 'values.yaml')], cluster.deploymentDir, env)} catch {throw new Error('helm template rejected the merged tsoSigners; nothing was written')}
+      try {run('helm', ['template', 'withdrawal-processor', ...chart, '--kube-context', cluster.context, '--namespace', cluster.namespace, '--values', path.join(scratch, 'values.yaml')], cluster.deploymentDir, env)} catch {throw new Error('helm template rejected the merged tsoSigners; nothing was written')}
     } finally {fs.rmSync(scratch, {force: true, recursive: true})}
 
     if (changed) {

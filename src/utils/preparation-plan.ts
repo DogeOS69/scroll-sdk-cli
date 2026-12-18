@@ -32,7 +32,7 @@ import {resolveSpecProofStorage} from './spec-proof-storage.js'
 import {specAwsSecretPrefix} from './spec-secret-prefix.js'
 
 export interface PreparationStep {effect: 'chain' | 'cloud' | 'local' | 'read'; id: string; retry: 'reconcile' | 'safe'; stage?: PreparationStage; title: string}
-export const PREPARATION_SCHEMA = 'scrollsdk/preparation/v6'
+export const PREPARATION_SCHEMA = 'scrollsdk/preparation/v7'
 export interface PreparationPlan {deploymentName: string; envFile?: string; id: string; schema: typeof PREPARATION_SCHEMA; sdkDirectory: string; specHash: string; steps: PreparationStep[]}
 export interface PreparationState {
   completedStage?: PreparationStage

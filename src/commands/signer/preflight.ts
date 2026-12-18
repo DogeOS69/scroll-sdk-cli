@@ -9,7 +9,7 @@ import {
   ATTESTATION_SIGNER_NETWORKS,
   fetchSignerHealth,
   fetchSignerJson,
-  loadAttestationSignerDescriptor,
+  loadDescriptorAttestationKey,
   normalizeSignerEndpoint,
 } from '../../utils/attestation-signer-descriptor.js'
 import { JsonOutputContext } from '../../utils/json-output.js'
@@ -121,12 +121,12 @@ export class SignerPreflightCommand extends Command {
     const { flags } = await this.parse(SignerPreflightCommand)
     const json = new JsonOutputContext('signer preflight', flags.json)
     try {
-      let fromDir: AttestationSignerDescriptor | undefined
+      let fromDir: Pick<AttestationSignerDescriptor, 'network' | 'publicKey'> | undefined
       let dirDescriptorFile: string | undefined
       if (flags.dir) {
         dirDescriptorFile = path.join(path.resolve(flags.dir), 'descriptor.json')
         if (!fs.existsSync(dirDescriptorFile)) throw new Error(`${dirDescriptorFile} not found; run scrollsdk signer init --identity first`)
-        fromDir = loadAttestationSignerDescriptor(dirDescriptorFile)
+        fromDir = loadDescriptorAttestationKey(dirDescriptorFile)
       }
 
       const probe = {allowLoopback: true}

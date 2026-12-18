@@ -29,6 +29,7 @@ import {buildProofAwsConfig, writeProofAwsConfig} from '../../src/utils/proof-aw
 import {PROOF_RELEASE_IMAGE_NAMES} from '../../src/utils/proof-software-release.js'
 import {policyReceiptFixture} from '../helpers/cubesigner-policy-receipts.js'
 import {createSdkFixture} from '../helpers/sdk-templates.js'
+import {mldsaPublicKey} from '../helpers/transport-keys.js'
 
 const cli = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 function fixture(): DeploymentSpec {
@@ -40,7 +41,7 @@ function fixture(): DeploymentSpec {
   spec.identities = {bootnodes: [{index: 0, nodekey: {action: 'create'}}], ethDaSubmitter: {action: 'create', backend: 'local'}, feeOracle: {action: 'create', backend: 'local'}, sequencers: [{index: 0, nodekey: {action: 'create'}, signer: {action: 'create', backend: 'local'}}]}
   spec.proofTopology = {active: {artifactStore: {kind: 'local_fs'}, profile: 'withdrawal_mock_prover', realScroll: {} as any, workerLaunch: 'external'}, compiler: {identityFilePath: '.data/compiler.json', image: {digest: `sha256:${'a'.repeat(64)}`, repository: 'example.invalid/compiler'}}, deployment: {proverPublicUrl: 'https://proof.example.invalid'}, enforcement: 'observe', generation: 'mock', mode: 'disabled', observeRealProofDeadlineMs: 1000}
   spec.preparation = {bridge: {image: `dogeos69/bridge-genesis-tools@sha256:${'b'.repeat(64)}`, mode: 'helper'}, proofMaterials: {mode: 'existing'}}
-  spec.bridge.attestation.signers = Array.from({length: 3}, (_, index) => ({attestationPubkey: new bitcore.PrivateKey().toPublicKey().toString(), name: `partner-${index}`, transportPubkey: new bitcore.PrivateKey().toPublicKey().toString()}))
+  spec.bridge.attestation.signers = Array.from({length: 3}, (_, index) => ({attestationPubkey: new bitcore.PrivateKey().toPublicKey().toString(), name: `partner-${index}`, transportMldsaPubkey: mldsaPublicKey(), transportPubkey: new bitcore.PrivateKey().toPublicKey().toString()}))
   spec.bridge.attestation.threshold = 2
   return spec
 }
@@ -440,7 +441,7 @@ describe('resumable preparation plan', () => {
       if (step.id === 'production-funding' && !bridgeFunded) throw new AwaitingInput({message: 'Fund final bridge with OP_RETURN'})
     }}
     const stage = (selected: typeof PREPARATION_STAGES[number]) => applyPreparation(deployment, runner, undefined, {stage: selected})
-    expect(plan.schema).to.equal('scrollsdk/preparation/v6')
+    expect(plan.schema).to.equal('scrollsdk/preparation/v7')
     await rejected(() => applyStage(deployment, runner), 'Select a preparation stage')
     await rejected(() => stage('genesis'), 'Prerequisite aws')
     expect(calls).to.deep.equal([])
