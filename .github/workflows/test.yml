@@ -23,8 +23,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: DogeOS69/scroll-sdk
-          # Deployment-spec starters on v0.3.0-develop (SDK #227).
-          ref: 802aa5ea7a9d6cea55713aa1a6b98c63c1e7fc77
+          # Deployment-spec starters with Core beta.11 hashed recovery (SDK #239).
+          ref: d082e6e0476c45f1d0999afd87a3ac4650c701b4
           path: .test-sdk-specs
       # Test the merged SDK's minimal NLB bindings and installation recipes.
       # Keep .test-sdk at the sdkRevision selected by .test-sdk-specs starters.
