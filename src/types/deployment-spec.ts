@@ -636,8 +636,13 @@ export interface BridgeConfig {
   /** Authorize empty WP/L1I replay volumes for a new bridge. Never use for snapshot continuation. */
   freshGenesisInit?: boolean
 
-  /** Ordered recovery multisig and its absolute Dogecoin block-height lock. */
-  recovery: {publicKeys: string[]; threshold: number; timelock: number}
+  /**
+   * Hashed recovery (Core v0.3.0-beta.11): `threshold` of the ordered slots, and the
+   * absolute Dogecoin block-height lock. Each slot hash is the HASH160 of one holder's
+   * compressed public key (40 lowercase hex), copied from their hash card. Recovery
+   * public keys are never configured.
+   */
+  recovery: {slotHashes: string[]; threshold: number; timelock: number}
 
   /** Test-helper seed for deterministic key derivation; unused by production preparation. */
   seedString?: string

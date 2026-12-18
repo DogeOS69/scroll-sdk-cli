@@ -18,6 +18,7 @@ import {assertHelperFundingImage, bindManagedHelperWallets, checkHelperRecoveryT
 import {helperFeeWalletWif, helperSeed} from '../../src/utils/preparation-helper-identity.js'
 import {AwaitingInput, digest, privateWrite, writeJson} from '../../src/utils/preparation-io.js'
 import {preparationSteps} from '../../src/utils/preparation-plan.js'
+import {recoverySlotHash} from '../../src/utils/recovery-slots.js'
 import {mldsaPublicKey} from '../helpers/transport-keys.js'
 
 const exec = promisify(execFile)
@@ -25,7 +26,7 @@ const image = 'dogeos69/bridge-genesis-tools@sha256:27e646fd5d9c340926df82f47f7d
 const publicKey = () => new bitcore.PrivateKey().toPublicKey().toString()
 function fixture(root: string): DeploymentSpec {
   const spec = {
-    bridge: {attestation: {signers: [{attestationPubkey: publicKey(), name: 'a', transportMldsaPubkey: mldsaPublicKey(), transportPubkey: publicKey()}], threshold: 1}, confirmationsRequired: 2, cubesigner: {publicKey: publicKey()}, recovery: {publicKeys: [publicKey()], threshold: 1, timelock: 500_000}},
+    bridge: {attestation: {signers: [{attestationPubkey: publicKey(), name: 'a', transportMldsaPubkey: mldsaPublicKey(), transportPubkey: publicKey()}], threshold: 1}, confirmationsRequired: 2, cubesigner: {publicKey: publicKey()}, recovery: {slotHashes: ['aa'.repeat(20)], threshold: 1, timelock: 500_000}},
     dogecoin: {network: 'regtest'}, infrastructure: {aws: {eksClusterName: 'test', region: 'us-east-1'}, namespace: 'test', provider: 'aws'},
     metadata: {name: 'helper-test'},
     preparation: {bridge: {image, mode: 'production', production: {ethereumAnchor: {blockTag: 'finalized'}, funding: 'helper', sequencerKms: {action: 'reuse', keyId: 'nonfunctional-test-key'}}}, proofMaterials: {mode: 'existing'}},
@@ -55,6 +56,12 @@ describe('managed helper funding', () => {
 
   for (const network of ['mainnet', 'testnet', 'regtest'] as const) it(`serializes ${network} for the Core helper`, () => {
     spec.dogecoin.network = network
+    if (network === 'mainnet') {
+      // Core's mainnet genesis floors: at least 3 recovery slots and a threshold of at least 2.
+      expect(() => prepareManagedHelper(root, spec)).to.throw('at least 3 recovery slots')
+      spec.bridge.recovery = {...spec.bridge.recovery, slotHashes: ['aa', 'bb', 'cc'].map(byte => byte.repeat(20)), threshold: 2}
+    }
+
     prepareManagedHelper(root, spec)
     const config = toml.parse(fs.readFileSync(path.join(root, '.data/setup_defaults.toml'), 'utf8'))
     expect(config.network).to.equal(network === 'mainnet' ? 'dogecoin' : network)
@@ -63,14 +70,17 @@ describe('managed helper funding', () => {
   it('preserves the selected attestation order and recovery order in the Core helper input', () => {
     spec.bridge.attestation.signers = ['c', 'a'].map(name => ({attestationPubkey: publicKey(), name, transportMldsaPubkey: mldsaPublicKey(), transportPubkey: publicKey()}))
     spec.bridge.attestation.threshold = 2
-    spec.bridge.recovery = {publicKeys: [publicKey(), publicKey(), publicKey()], threshold: 2, timelock: 500_000}
+    spec.bridge.recovery = {slotHashes: [publicKey(), publicKey(), publicKey()].map(key => recoverySlotHash(key)), threshold: 2, timelock: 500_000}
+    // A setup_defaults.toml from an earlier CLI carries the recovery fields Core beta.11 refuses.
+    fs.writeFileSync(path.join(root, '.data/setup_defaults.toml'), toml.stringify({...toml.parse(fs.readFileSync(path.join(root, '.data/setup_defaults.toml'), 'utf8')), recovery_key_count: 3, recovery_pubkeys: [publicKey()]}))
     prepareManagedHelper(root, spec)
     const config = toml.parse(fs.readFileSync(path.join(root, '.data/setup_defaults.toml'), 'utf8'))
     expect(config.attestation_pubkeys).to.deep.equal(spec.bridge.attestation.signers.map(signer => signer.attestationPubkey))
     expect(config.attestation_key_count).to.equal(2)
     expect(config.attestation_threshold).to.equal(2)
-    expect(config.recovery_pubkeys).to.deep.equal(spec.bridge.recovery.publicKeys)
-    expect(config.recovery_key_count).to.equal(3)
+    expect(config.recovery_slot_hashes).to.deep.equal(spec.bridge.recovery.slotHashes)
+    expect(config.recovery_slot_count).to.equal(3)
+    expect(config).not.to.have.any.keys('recovery_pubkeys', 'recovery_key_count', 'recovery_key_hashes')
     expect(config.recovery_threshold).to.equal(2)
     expect(config.timelock).to.equal(500_000)
   })
@@ -122,7 +132,7 @@ describe('managed helper funding', () => {
     expect(config.sequencer_pubkey).to.equal(JSON.parse(fs.readFileSync(path.join(root, '.data/bridge-sequencer-kms.json'), 'utf8')).publicKey)
     expect(config).not.to.have.property('fee_wallet_pubkey')
     expect(config.tee_pubkey).to.equal(spec.bridge.cubesigner!.publicKey)
-    expect(config.recovery_pubkeys).to.deep.equal(spec.bridge.recovery.publicKeys)
+    expect(config.recovery_slot_hashes).to.deep.equal(spec.bridge.recovery.slotHashes)
     expect(config.enable_deposit_seed_txs).to.equal(false)
     expect(config.bridge_funding_target_amount).to.equal(1_000_000_000)
     expect(helperFundingAmount(config)).to.equal(1_142_925_000)

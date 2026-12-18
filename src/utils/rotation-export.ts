@@ -3,7 +3,7 @@ import fs from 'node:fs'
 
 import {KEY_ROTATION_MAX_GRACE_BLOCKS} from '../constants/deployment.js'
 import {assertCompressedSecp256k1PublicKey, assertMldsa65PublicKey} from './attestation-signer-descriptor.js'
-import {bridgeHash, parseBridgeScript} from './bridge-rotation.js'
+import {bridgeHash, parseBridgeScript, recoveryContainsKey} from './bridge-rotation.js'
 
 export const ROTATION_EXPORT_SCHEMA = 'dogeos/rotation-export/v1'
 /** The largest stated grace, in Dogecoin blocks. */
@@ -145,18 +145,25 @@ export function assertTransportKeys(signers: RotationExportSigner[]): void {
 }
 
 /**
- * The WP role-separation preflight: across the current and target scripts together, every key
- * holds one role (attestation, TEE or recovery). A key may keep its role in both scripts.
+ * The WP role-separation preflight (Core `dogeos_rotation_policy::role_conflict`): across the
+ * current and target scripts together, every key holds one role. Recovery slots hold only hashes,
+ * so each attestation and TEE key is also tested against both scripts' recovery slots. A key may
+ * keep its role in both scripts.
  */
 export function assertRoleSeparation(currentScript: string, targetScript: string): void {
+  const scripts = [parseBridgeScript(currentScript), parseBridgeScript(targetScript)]
   const roles = new Map<string, Set<string>>()
-  for (const parsed of [parseBridgeScript(currentScript), parseBridgeScript(targetScript)]) {
-    const keyed: [string, string][] = [...parsed.attestation.keys.map((key): [string, string] => [key, 'attestation']), [parsed.tee, 'TEE'], ...parsed.recovery.keys.map((key): [string, string] => [key, 'recovery'])]
-    for (const [key, role] of keyed) roles.set(key, (roles.get(key) ?? new Set()).add(role))
+  for (const parsed of scripts) {
+    const keyed: [string, string][] = [...parsed.attestation.keys.map((key): [string, string] => [key, 'attestation']), [parsed.tee, 'TEE']]
+    for (const [key, role] of keyed) {
+      const held = (roles.get(key) ?? new Set<string>()).add(role)
+      if (scripts.some(script => recoveryContainsKey(script, key))) held.add('recovery')
+      roles.set(key, held)
+    }
   }
 
   const order = ['attestation', 'TEE', 'recovery']
-  for (const [key, held] of roles) if (held.size > 1) throw new Error(`Rotation export: key ${key} holds more than one role across the current and target scripts (${order.filter(role => held.has(role)).join(', ')})`)
+  for (const [key, held] of [...roles].sort(([a], [b]) => a.localeCompare(b))) if (held.size > 1) throw new Error(`Rotation export: key ${key} holds more than one role across the current and target scripts (${order.filter(role => held.has(role)).join(', ')})`)
 }
 
 /** Self-consistency of an export, using the existing bridge script parser. Run before anything else. */

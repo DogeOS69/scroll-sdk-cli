@@ -46,6 +46,7 @@ import {assertDeploymentSpecFields, validateDeploymentSpecFields} from './deploy
 import {validateDstackControllerConfig} from './dstack-controller-values.js'
 import {ETHEREUM_DA_RUNTIME_FIELDS, RETIRED_CUTOVER_STATE_ROOT_MESSAGE, ethereumDaMainnetPolicyErrors, resolveEthereumDaSubmitterPolicy, validateEthereumDaFeeSpikeTiers} from './ethereum-da-runtime.js'
 import {feeVaultRecipientHash} from './fee-vault-recipient.js'
+import {parseRecoverySlotHash, recoveryCommitmentProblems} from './recovery-slots.js'
 import {stripRetiredServiceConfig} from './retired-services.js'
 import {DOGECOIN_MAINNET_BLOB_ARCHIVE_REQUIRED, buildS3PublicBaseUrl, s3ArchivePublicBaseUrlFindings} from './s3-archive.js'
 import { normalizeCompressedSecp256k1PublicKey } from './secp256k1-public-key.js'
@@ -1176,15 +1177,20 @@ export function validateDeploymentSpec(rawSpec: DeploymentSpec): ValidationResul
   }
 
   const recovery = spec.bridge?.recovery
-  if (!recovery || !Array.isArray(recovery.publicKeys) || recovery.publicKeys.length === 0
-    || !Number.isSafeInteger(recovery.threshold) || recovery.threshold < 1 || recovery.threshold > recovery.publicKeys.length
+  if (!recovery || !Array.isArray(recovery.slotHashes) || recovery.slotHashes.length === 0
+    || !Number.isSafeInteger(recovery.threshold) || recovery.threshold < 1 || recovery.threshold > recovery.slotHashes.length
     || !Number.isSafeInteger(recovery.timelock) || recovery.timelock < 1 || recovery.timelock >= 500_000_000) {
-    errors.push({code: 'E005_INVALID_THRESHOLD', message: 'Recovery requires ordered publicKeys, a valid threshold and an absolute Dogecoin block-height timelock', path: 'bridge.recovery'})
+    errors.push({code: 'E005_INVALID_THRESHOLD', message: 'Recovery requires ordered slotHashes from the holders\' hash cards, a valid threshold and an absolute Dogecoin block-height timelock', path: 'bridge.recovery'})
   } else {
+    let attestation: string[] = []
     try {
-      const keys = recovery.publicKeys.map(key => normalizeCompressedSecp256k1PublicKey(key, 'bridge.recovery.publicKeys'))
-      if (new Set(keys).size !== keys.length) throw new Error('Recovery public keys must be unique')
-    } catch (error) {errors.push({code: 'E601_INVALID_VALUE', message: (error as Error).message, path: 'bridge.recovery.publicKeys'})}
+      const signers = resolveSpecAttestationSigners(spec)
+      attestation = signers ? signers.activeSignerIds.map(id => signers.external.find(signer => signer.id === id)?.publicKey).filter((key): key is string => typeof key === 'string') : []
+    } catch {/* The attestation checks report their own errors. */}
+
+    for (const message of recoveryCommitmentProblems({attestation, network: spec.dogecoin?.network, slotHashes: recovery.slotHashes, tee: spec.bridge?.cubesigner?.publicKey, threshold: recovery.threshold, timelock: recovery.timelock})) {
+      errors.push({code: 'E601_INVALID_VALUE', message, path: 'bridge.recovery.slotHashes'})
+    }
   }
 
   if (spec.bridge?.cubesigner?.publicKey) {
@@ -1833,8 +1839,8 @@ export function generateSetupDefaultsToml(rawSpec: DeploymentSpec): string {
     fee_rate_sat_per_kvb: getBridgeFeeRateSatsPerKvb(spec),
     fee_wallet_target_amount: targetAmountsSats.feeWallet,
     network: coreHelperNetwork(spec.dogecoin.network),
-    recovery_key_count: spec.bridge.recovery.publicKeys.length,
-    recovery_pubkeys: spec.bridge.recovery.publicKeys.map(key => normalizeCompressedSecp256k1PublicKey(key, 'bridge.recovery.publicKeys')),
+    recovery_slot_count: spec.bridge.recovery.slotHashes.length,
+    recovery_slot_hashes: spec.bridge.recovery.slotHashes.map((hash, index) => parseRecoverySlotHash(hash, `bridge.recovery.slotHashes[${index}]`)),
     recovery_threshold: spec.bridge.recovery.threshold,
     ...(spec.preparation?.bridge.mode !== 'production' && spec.bridge.seedString ? {seed_string: spec.bridge.seedString} : {}),
     sequencer_target_amount: targetAmountsSats.sequencer,

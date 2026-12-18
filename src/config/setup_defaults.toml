@@ -8,12 +8,14 @@ dogecoin_rpc_url = "https://dogecoin.testnet.dogeos.com"
 dogecoin_rpc_user = ""
 dogecoin_rpc_pass = ""
 
-# Bridge signer policy. If tee_pubkey / attestation_pubkeys / recovery_pubkeys
+# Bridge signer policy. If tee_pubkey / attestation_pubkeys / recovery_slot_hashes
 # are omitted, generate_test_keys derives them deterministically from seed_string.
+# Recovery slots hold only hashes (Core v0.3.0-beta.11): recovery public keys are
+# never configured.
 attestation_threshold = 2
 recovery_threshold = 2
 attestation_key_count = 3
-recovery_key_count = 3
+recovery_slot_count = 3
 timelock = 100
 
 # Optional: provide specific signer public keys instead of deriving them from seed_string.
@@ -26,10 +28,13 @@ timelock = 100
 #   "0400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002",
 #   "0400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003",
 # ]
-# recovery_pubkeys = [
-#   "0400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004",
-#   "0400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005",
-#   "0400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000006",
+# Recovery slot hashes, in slot order: the HASH160 of each holder's compressed
+# public key (40 lowercase hex), copied from the holder's hash card. When set,
+# recovery_slot_count is ignored; an empty list is refused.
+# recovery_slot_hashes = [
+#   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+#   "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+#   "cccccccccccccccccccccccccccccccccccccccc",
 # ]
 
 fee_rate_sat_per_kvb = 1_000_000

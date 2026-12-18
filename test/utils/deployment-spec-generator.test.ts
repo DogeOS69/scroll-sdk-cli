@@ -78,7 +78,7 @@ function createMinimalSpec(overrides?: Partial<DeploymentSpec>): DeploymentSpec 
       feeRateSatsPerKvb: 100_000,
       feeRecipient: '0x0000000000000000000000000000000000000001',
       fees: { depositFeeSats: '0', minWithdrawalAmountWei: '1000000000000000', withdrawalFeeWei: '0' },
-      recovery: {publicKeys: [new bitcore.PrivateKey().toPublicKey().toString()], threshold: 1, timelock: 86_400},
+      recovery: {slotHashes: ['aa'.repeat(20)], threshold: 1, timelock: 86_400},
       seedString: 'test-seed-string',
       targetAmountsSats: { bridge: 100_000_000, feeWallet: 5_000_000, sequencer: 42_069_000 },
     },
@@ -1069,7 +1069,12 @@ describe('deployment-spec-generator', () => {
       it(`derives the ${network} L1 chain ID consistently across configuration and values`, () => {
         const spec = createMinimalSpec();
         spec.dogecoin.network = network;
-        if (network === 'mainnet') spec.ethereumDa!.blobArchive = MAINNET_BLOB_ARCHIVE;
+        if (network === 'mainnet') {
+          spec.ethereumDa!.blobArchive = MAINNET_BLOB_ARCHIVE;
+          // Core's mainnet genesis floors: at least 3 recovery slots and a threshold of at least 2.
+          spec.bridge.recovery = {...spec.bridge.recovery, slotHashes: ['aa', 'bb', 'cc'].map(byte => byte.repeat(20)), threshold: 2};
+        }
+
         spec.contracts.feeVaultDogeRecipientAddress = new bitcore.Address(Buffer.alloc(20, 1), network === 'mainnet' ? bitcore.Networks.livenet : bitcore.Networks.testnet, 'pubkeyhash').toString();
         expect(validateDeploymentSpec(spec).valid).to.be.true;
         expect(normalizeDeploymentSpec(spec).network).not.to.have.property('l1ChainId');
@@ -1733,7 +1738,10 @@ describe('deployment-spec-generator', () => {
 
       expect(output).to.include('attestation_key_count');
       expect(output).to.include('attestation_threshold');
-      expect(output).to.include('recovery_key_count');
+      expect(output).to.include('recovery_slot_count');
+      expect(output).to.include('recovery_slot_hashes');
+      expect(output).not.to.include('recovery_key_count');
+      expect(output).not.to.include('recovery_pubkeys');
       expect(output).not.to.include('correctness_key_count');
       expect(output).not.to.include('correctness_threshold');
       expect(output).not.to.include('sequencer_threshold');

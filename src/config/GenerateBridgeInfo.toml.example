@@ -36,10 +36,13 @@ pubkeys = [
   "03fff97bd5755eeea420453a14355235d382f6472f8568a18b2f057a1460297556",
 ]
 
-# Recovery cohort — m-of-n multisig behind the timelock (ELSE branch).
+# Recovery cohort — Mr of R hashed key slots behind the timelock (ELSE branch).
+# Each entry is the HASH160 of a holder's compressed public key, in slot order,
+# copied from the holder's hash card. Recovery public keys are never configured.
 [default.recovery]
 threshold = 2
-pubkeys = [
-  "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
-  "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+slot_hashes = [
+  "1111111111111111111111111111111111111111",
+  "2222222222222222222222222222222222222222",
+  "3333333333333333333333333333333333333333",
 ]

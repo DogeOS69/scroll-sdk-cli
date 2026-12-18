@@ -22,10 +22,11 @@ const movedBridgeFields: Record<string, string> = {
   'bridge.attestation.initialKeyset': 'bridge.attestation.signers in initial member order and bridge.attestation.threshold',
   'bridge.initialAttestationKeyset': 'bridge.attestation.signers and bridge.attestation.threshold',
   'bridge.keyCounts': 'list lengths (counts are derived)',
+  'bridge.recovery.publicKeys': 'bridge.recovery.slotHashes: the HASH160 slot hash from each holder\'s hash card, in slot order. The bridge script holds only these hashes from Core v0.3.0-beta.11, and recovery public keys are never configured',
   'bridge.teePubkey': 'bridge.cubesigner.publicKey',
   'bridge.thresholds': 'bridge.attestation.threshold and bridge.recovery.threshold',
   'bridge.timelock': 'bridge.recovery.timelock',
-  'preparation.bridge.production.recoveryPublicKeys': 'bridge.recovery.publicKeys',
+  'preparation.bridge.production.recoveryPublicKeys': 'bridge.recovery.slotHashes',
   signing: 'bridge.cubesigner',
 }
 const removedRoleMessage = 'has been removed; the CLI derives and owns this workload IAM role. Delete the field: setup aws prepares the CLI role, render binds the ServiceAccount to it, and the previously selected role is reported as unreferenced for you to delete after rollout'

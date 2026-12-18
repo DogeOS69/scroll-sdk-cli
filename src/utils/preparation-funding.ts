@@ -16,6 +16,7 @@ import {resolveEnvValue} from './non-interactive.js'
 import {feeSignerConfig, productionFeeWallet} from './preparation-fee-wallet.js'
 import {AwaitingInput, localPath, privateWrite, writeJson} from './preparation-io.js'
 import {productionSequencer} from './preparation-sequencer-kms.js'
+import {assertRecoveryCommitment} from './recovery-slots.js'
 import {assertDedicatedProposerKey, sequencingAddress} from './sequencing-two-of-two.js'
 import {resolveSpecAttestationSigners} from './spec-attestation-signers.js'
 
@@ -147,7 +148,7 @@ export async function prepareProductionWallets(root: string, spec: DeploymentSpe
   const tee = spec.bridge.cubesigner!.publicKey!
   // The imported descriptors may not exist yet; the spec's signers are known before any funding is requested.
   const attestation = [...resolveSpecAttestationSigners(spec).external.map(signer => signer.publicKey), ...(Array.isArray(setup.attestation_pubkeys) ? setup.attestation_pubkeys : [])]
-  assertDedicatedProposerKey(sequencer.publicKey, {attestation, recovery: spec.bridge.recovery.publicKeys, tee})
+  assertDedicatedProposerKey(sequencer.publicKey, {attestation, recoverySlotHashes: spec.bridge.recovery.slotHashes, tee})
   // The genesis sequencer seed pays the sequencing 2-of-2 of the TEE and the proposer key, so neither key can spend it alone.
   const addresses = {feeWallet: feeWallet.address, sequencer: sequencingAddress(tee, sequencer.publicKey, spec.dogecoin.network)}
   const facts: Record<string, FundingFact> = {}
@@ -177,7 +178,7 @@ export async function prepareProductionWallets(root: string, spec: DeploymentSpe
     attestation: {pubkeys: setup.attestation_pubkeys, threshold: setup.attestation_threshold},
     initial_confirmed_block_number: facts.sequencer.blockHeight,
     namespace_id: Array.from({length: 20}, () => 0), network: spec.dogecoin.network === 'mainnet' ? 'dogecoin' : spec.dogecoin.network,
-    recovery: {pubkeys: spec.bridge.recovery.publicKeys, threshold: spec.bridge.recovery.threshold},
+    recovery: {slot_hashes: assertRecoveryCommitment({attestation: setup.attestation_pubkeys, network: spec.dogecoin.network, slotHashes: spec.bridge.recovery.slotHashes, tee, threshold: spec.bridge.recovery.threshold, timelock: spec.bridge.recovery.timelock}), threshold: spec.bridge.recovery.threshold},
     tee_pubkey: spec.bridge.cubesigner!.publicKey!,
     timelock: spec.bridge.recovery.timelock,
   }}))

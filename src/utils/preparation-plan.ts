@@ -24,6 +24,7 @@ import {usesManagedHelper} from './preparation-helper-identity.js'
 import {AwaitingInput, digest, loadPreparationEnv, localPath, privateWrite, writeJson} from './preparation-io.js'
 import {resolvePreparationProofRelease} from './preparation-release.js'
 import {PREPARATION_STAGES, type PreparationStage, prerequisiteStages, stageCommand, stagedPreparationSteps} from './preparation-stages.js'
+import {assertRecoveryCommitment} from './recovery-slots.js'
 import {resolveSpecAttestationSigners} from './spec-attestation-signers.js'
 import {planSpecBootstrap, resolveSdkRevision} from './spec-bootstrap.js'
 import {resolveCubesignerIdentity} from './spec-cubesigner.js'
@@ -32,7 +33,7 @@ import {resolveSpecProofStorage} from './spec-proof-storage.js'
 import {specAwsSecretPrefix} from './spec-secret-prefix.js'
 
 export interface PreparationStep {effect: 'chain' | 'cloud' | 'local' | 'read'; id: string; retry: 'reconcile' | 'safe'; stage?: PreparationStage; title: string}
-export const PREPARATION_SCHEMA = 'scrollsdk/preparation/v7'
+export const PREPARATION_SCHEMA = 'scrollsdk/preparation/v8'
 export interface PreparationPlan {deploymentName: string; envFile?: string; id: string; schema: typeof PREPARATION_SCHEMA; sdkDirectory: string; specHash: string; steps: PreparationStep[]}
 export interface PreparationState {
   completedStage?: PreparationStage
@@ -224,8 +225,7 @@ export function validatePreparation(spec: DeploymentSpec): void {
       if (!policy.sequencerKeyEnv || !/^[A-Z_a-z]\w*$/.test(policy.sequencerKeyEnv)) throw new Error('Production wallet key references must name environment variables')
     }
 
-    if (!Array.isArray(spec.bridge.recovery.publicKeys) || new Set(spec.bridge.recovery.publicKeys.map(key => key.toLowerCase())).size !== spec.bridge.recovery.publicKeys.length || spec.bridge.recovery.publicKeys.length < spec.bridge.recovery.threshold || spec.bridge.recovery.threshold < 1) throw new Error('Recovery keys must be unique and satisfy the threshold')
-    spec.bridge.recovery.publicKeys.forEach(value => publicKey(value))
+    assertRecoveryCommitment({network: spec.dogecoin.network, slotHashes: spec.bridge.recovery.slotHashes, tee: spec.bridge.cubesigner?.publicKey, threshold: spec.bridge.recovery.threshold, timelock: spec.bridge.recovery.timelock})
     if (!Number.isSafeInteger(spec.bridge.recovery.timelock) || spec.bridge.recovery.timelock <= 100 || spec.bridge.recovery.timelock >= 500_000_000) throw new Error('Production Bridge needs an explicit recovery timelock block height')
   }
 

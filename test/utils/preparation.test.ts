@@ -441,7 +441,7 @@ describe('resumable preparation plan', () => {
       if (step.id === 'production-funding' && !bridgeFunded) throw new AwaitingInput({message: 'Fund final bridge with OP_RETURN'})
     }}
     const stage = (selected: typeof PREPARATION_STAGES[number]) => applyPreparation(deployment, runner, undefined, {stage: selected})
-    expect(plan.schema).to.equal('scrollsdk/preparation/v7')
+    expect(plan.schema).to.equal('scrollsdk/preparation/v8')
     await rejected(() => applyStage(deployment, runner), 'Select a preparation stage')
     await rejected(() => stage('genesis'), 'Prerequisite aws')
     expect(calls).to.deep.equal([])
@@ -1312,7 +1312,7 @@ else process.exit(1)
     const key = () => new bitcore.PrivateKey(null, bitcore.Networks.testnet).toPublicKey().toString()
     spec.bridge.cubesigner!.publicKey = key(); spec.bridge.recovery.timelock = 999_999
     p.production = {ethereumAnchor: {blockNumber: 100, transactionIndex: 0}, sequencerKeyEnv: 'PROD_SEQUENCER_KEY', sequencerPublicKey: key()}
-    spec.bridge.recovery.publicKeys = [key(), key()]
+    spec.bridge.recovery.slotHashes = ['ab'.repeat(20), 'cd'.repeat(20)]
     delete spec.bridge.seedString
     validatePreparation(spec)
     const setup = toml.parse(generateSetupDefaultsToml(spec))

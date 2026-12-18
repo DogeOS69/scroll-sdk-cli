@@ -3,6 +3,7 @@ import bitcore from 'bitcore-lib-doge'
 import {expect} from 'chai'
 import {ECDH, createHash} from 'node:crypto'
 
+import {recoverySlotHash, sameXSlotHashes} from '../../src/utils/recovery-slots.js'
 import {
   CUBESIGNER_REQUEST_CONTRACT_SEQUENCING_CONSENT_V5,
   CUBESIGNER_REQUEST_CONTRACT_V3,
@@ -52,10 +53,12 @@ describe('sequencing 2-of-2', () => {
   })
 
   it('requires a dedicated proposer key, whatever encoding the other roles use', () => {
-    expect(() => assertDedicatedProposerKey(PROPOSER, {attestation: [OTHER], recovery: [UNCOMPRESSED], tee: TEE})).not.to.throw()
+    expect(() => assertDedicatedProposerKey(PROPOSER, {attestation: [OTHER], recoverySlotHashes: [recoverySlotHash(OTHER)], tee: TEE})).not.to.throw()
     expect(() => assertDedicatedProposerKey(TEE, {tee: TEE})).to.throw('TEE key')
     expect(() => assertDedicatedProposerKey(OTHER, {attestation: [UNCOMPRESSED], tee: TEE})).to.throw('attestation key')
-    expect(() => assertDedicatedProposerKey(OTHER, {recovery: [TEE, `0x${OTHER}`], tee: TEE})).to.throw('recovery key')
+    // Recovery holders are known only by slot hash: the proposer key and its negation must not fill a slot.
+    expect(() => assertDedicatedProposerKey(OTHER, {recoverySlotHashes: [recoverySlotHash(TEE), recoverySlotHash(UNCOMPRESSED)], tee: TEE})).to.throw('recovery key')
+    expect(() => assertDedicatedProposerKey(OTHER, {recoverySlotHashes: [sameXSlotHashes(OTHER)[1]], tee: TEE})).to.throw('recovery key')
     // An unrelated placeholder among the role keys is not this check's concern.
     expect(() => assertDedicatedProposerKey(PROPOSER, {attestation: [`04${'00'.repeat(63)}01`], tee: TEE})).not.to.throw()
   })

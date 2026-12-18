@@ -83,8 +83,8 @@ bridge:
   cubesigner:
     mode: transport_only
   recovery:
-    publicKeys:
-    - 03a8b3bfeecf29706aa9ca206fa19ed017ce23662bff3f4266640d8c563ecd9724
+    slotHashes:
+    - 733e0a604ba62a9e1a13aeda1066a4373e8ad32c
     threshold: 1
     timelock: 100
   seedString: dogeos-devnet-v1

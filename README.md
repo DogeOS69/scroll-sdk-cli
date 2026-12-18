@@ -761,7 +761,7 @@ _See code: [src/commands/helper/fund-accounts.ts](https://github.com/dogeos69/sc
 
 ## `scrollsdk helper recovery-key`
 
-Create or inspect a custodian recovery key offline; no Dogecoin node, RPC, AWS or deployment spec required
+Create or inspect a custodian recovery key and its hash card offline; no Dogecoin node, RPC, AWS or deployment spec required. Only the hash card is handed over: the bridge script holds HASH160 slot hashes, never recovery public keys
 
 ```
 USAGE
@@ -770,14 +770,14 @@ USAGE
 FLAGS
   --action=<option>   [default: create] Create a new key or verify an existing key/backup without changing it
                       <options: create|inspect>
-  --json              Output public metadata only; never print the private key
+  --json              Output the hash card and file locations only; never the private or public key
   --network=<option>  (required) Deployment Dogecoin network
                       <options: mainnet|testnet|regtest>
   --output=<value>    (required) Custodian-owned directory outside source control; parent must exist, create refuses an
                       existing directory
 
 DESCRIPTION
-  Create or inspect a custodian recovery key offline; no Dogecoin node, RPC, AWS or deployment spec required
+  Create or inspect a custodian recovery key and its hash card offline; no Dogecoin node, RPC, AWS or deployment spec required. Only the hash card is handed over: the bridge script holds HASH160 slot hashes, never recovery public keys
 ```
 
 _See code: [src/commands/helper/recovery-key.ts](https://github.com/dogeos69/scroll-sdk-cli/blob/v0.1.3/src/commands/helper/recovery-key.ts)_
