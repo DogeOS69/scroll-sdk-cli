@@ -12,7 +12,7 @@ import {
 import {DEFAULT_PROOF_TOPOLOGY_OUTPUT} from '../../utils/proof-topology-compiler.js'
 
 export default class ProofBundlePublish extends Command {
-  static description = 'Plan or publish the complete content-addressed 11-file real-proof program bundle; shared bucket policy is never modified'
+  static description = 'Plan or publish the complete content-addressed 11-file real-proof program bundle (12 with an upgrade-genesis snapshot bundle); shared bucket policy is never modified'
 
   static examples = [
     '<%= config.bin %> <%= command.id %> --core-dir /data/dogeos-core',

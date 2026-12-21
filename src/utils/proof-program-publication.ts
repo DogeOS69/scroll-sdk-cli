@@ -14,7 +14,16 @@ import {readProofAwsConfig} from './proof-aws-config.js'
 import {proofArtifactS3Endpoint} from './proof-aws-provisioner.js'
 import {resolveContractFile} from './proof-deployment-contract.js'
 import {immutableProofImage, readProofMaterials} from './proof-materials.js'
-import {PROOF_PUBLICATION_FILES, proofFileHash, proofImageRevisionWarning, proofRegularFile, readProofSoftwareRelease} from './proof-software-release.js'
+import {
+  PROOF_PUBLICATION_FILES,
+  UPGRADE_GENESIS_SNAPSHOT_PUBLICATION_FILE,
+  UPGRADE_GENESIS_SNAPSHOT_WORKER_OPTION,
+  UPGRADE_GENESIS_SNAPSHOT_WORKER_PATH,
+  proofFileHash,
+  proofImageRevisionWarning,
+  proofRegularFile,
+  readProofSoftwareRelease,
+} from './proof-software-release.js'
 import {validateProofTopologyBundle} from './proof-topology-compiler.js'
 
 export const DEFAULT_PROOF_PROGRAM_PUBLICATION_RECEIPT = '.data/proof-program-publication-v1.json'
@@ -132,6 +141,22 @@ function publisherContract(script: string): Array<{prefix: string; relativePath:
   return found
 }
 
+/**
+ * Upgrade genesis only. The compiled Worker contract passes the snapshot bundle
+ * when the deployment context declares one (`proofTopology.deployment.upgradeGenesis`);
+ * it must then point at the staged copy every Worker launcher downloads.
+ */
+function workerNeedsUpgradeSnapshot(topology: ValidatedProofTopologyBundle): boolean {
+  const argv = topology.worker?.argv ?? []
+  const index = argv.indexOf(UPGRADE_GENESIS_SNAPSHOT_WORKER_OPTION)
+  if (index === -1) return false
+  if (argv[index + 1] !== UPGRADE_GENESIS_SNAPSHOT_WORKER_PATH) {
+    throw new Error(`Worker contract passes ${UPGRADE_GENESIS_SNAPSHOT_WORKER_OPTION} ${argv[index + 1] ?? '(no value)'}; recompile with proofTopology.deployment.upgradeGenesis so it reads the staged ${UPGRADE_GENESIS_SNAPSHOT_WORKER_PATH}`)
+  }
+
+  return true
+}
+
 function materialPath(deploymentDir: string, file: {path: string}, label: string): string {
   return regularFile(path.resolve(deploymentDir, file.path), label)
 }
@@ -154,6 +179,10 @@ function sourceMap(
   )
   const protocol = regularFile(path.resolve(deploymentDir, bridge.protocolContextPath), 'Deployment protocol context')
   if (sha256(protocol) !== bridge.protocolContextSha256) throw new Error('Deployment protocol context changed after Bridge bake')
+  // The converter writes the snapshot bundle beside the protocol context it is bound to.
+  const snapshot: Array<[string, string]> = workerNeedsUpgradeSnapshot(topology)
+    ? [[UPGRADE_GENESIS_SNAPSHOT_PUBLICATION_FILE[1], regularFile(path.join(path.dirname(protocol), UPGRADE_GENESIS_SNAPSHOT_PUBLICATION_FILE[1]), 'Upgrade-genesis snapshot bundle beside the protocol context')]]
+    : []
   return new Map([
     ['batch/app.vmexe', materialPath(deploymentDir, software.batchAppExe, 'Batch vmexe')],
     ['batch/openvm.toml', materialPath(deploymentDir, software.batchAppConfig, 'Batch OpenVM config')],
@@ -166,6 +195,7 @@ function sourceMap(
     ['chunk/app.vmexe', materialPath(deploymentDir, software.chunkAppExe, 'Chunk vmexe')],
     ['chunk/openvm.toml', materialPath(deploymentDir, software.chunkAppConfig, 'Chunk OpenVM config')],
     ['protocol_context.json', protocol],
+    ...snapshot,
   ])
 }
 
@@ -178,13 +208,13 @@ function bundleId(files: Array<Pick<BundleFile, 'relativePath' | 'sha256' | 'siz
   return hash.digest('hex')
 }
 
-/** Compare only the eleven published program/protocol objects, never runtime revision. */
+/** Compare only the published program/protocol objects (eleven, twelve for an upgrade genesis), never runtime revision. */
 export function assertProofPublicationContent(root: string, contract: ProofDeploymentContract, materials: ProofMaterialsV1, publication: ProofProgramPublicationV1): void {
-  if (!publication.files || typeof publication.files !== 'object' || Array.isArray(publication.files)
-    || Object.keys(publication.files).length !== EXPECTED_BUNDLE_PATHS.size
-    || Object.keys(publication.files).some(name => !EXPECTED_BUNDLE_PATHS.has(name))) throw new Error('Publication content must bind exactly the eleven canonical program/protocol files')
+  if (!publication.files || typeof publication.files !== 'object' || Array.isArray(publication.files)) throw new Error('Publication content must bind exactly the canonical program/protocol files')
   const topology = validateProofTopologyBundle(resolveContractFile(root, contract.topology.bundleDir), {preflightOnly: false})
   const sources = sourceMap(root, materials, topology)
+  if (Object.keys(publication.files).length !== sources.size
+    || Object.keys(publication.files).some(name => !sources.has(name))) throw new Error(`Publication content must bind exactly the ${sources.size} canonical program/protocol files`)
   const files = [...sources].map(([relativePath, source]) => {
     const file = proofRegularFile(source)
     const sha256 = proofFileHash(file)
@@ -240,6 +270,14 @@ export function planProofProgramPublication(options: PlanProofProgramPublication
     throw new Error('Program publication requires an installable active/real topology bundle with a Worker contract')
   }
 
+  if (workerNeedsUpgradeSnapshot(topology)) {
+    if (publisherScript && !fs.readFileSync(publisherScript, 'utf8').includes('--upgrade-genesis-snapshot-bundle)')) {
+      throw new Error('dogeos-core publisher cannot publish the upgrade-genesis snapshot bundle; use a release that supports --upgrade-genesis-snapshot-bundle')
+    }
+
+    contract.push({prefix: UPGRADE_GENESIS_SNAPSHOT_PUBLICATION_FILE[0], relativePath: UPGRADE_GENESIS_SNAPSHOT_PUBLICATION_FILE[1]})
+  }
+
   const productionImage = immutableProofImage(materials.images.productionWorker!)
   if (immutableProofImage(topology.worker.image) !== productionImage) {
     throw new Error('Topology Worker image does not match the validated real proof materials')
@@ -282,7 +320,7 @@ export function planProofProgramPublication(options: PlanProofProgramPublication
   }
 }
 
-function parsePublisherOutput(body: string): Map<string, string> {
+function parsePublisherOutput(body: string, expectedPairs: number): Map<string, string> {
   const result = new Map<string, string>()
   for (const line of body.trim().split(/\r?\n/u)) {
     const match = /^(DOGEOS_[\dA-Z_]+_(?:URL|SHA256))=(\S+)$/.exec(line)
@@ -290,7 +328,7 @@ function parsePublisherOutput(body: string): Map<string, string> {
     result.set(match[1], match[2])
   }
 
-  if (result.size !== 22) throw new Error(`dogeos-core publisher returned ${result.size} env pairs; expected 22`)
+  if (result.size !== expectedPairs) throw new Error(`dogeos-core publisher returned ${result.size} env pairs; expected ${expectedPairs}`)
   return result
 }
 
@@ -337,6 +375,8 @@ export async function publishProofProgramBundle(options: PublishProofProgramOpti
       '--public-endpoint-url', plan.publicEndpointUrl,
       '--skip-bucket-setup',
     ]
+    const upgradeSnapshot = plan.files.some(file => file.relativePath === UPGRADE_GENESIS_SNAPSHOT_PUBLICATION_FILE[1])
+    if (upgradeSnapshot) args.push('--upgrade-genesis-snapshot-bundle')
     let body: string
     let publisherImageRevision: string | undefined
     if (plan.publisherImage) {
@@ -351,6 +391,10 @@ export async function publishProofProgramBundle(options: PublishProofProgramOpti
 
       const mapping = run('docker', ['image', 'inspect', plan.publisherImage, '--format', '{{ index .Config.Labels "dogeos.proof-bundle.mapping" }}']).trim()
       if (mapping !== 'v1-11-files') throw new Error('Publisher image mapping contract differs from release')
+      if (upgradeSnapshot && run('docker', ['image', 'inspect', plan.publisherImage, '--format', '{{ index .Config.Labels "dogeos.proof-bundle.upgrade-genesis-snapshot" }}']).trim() !== 'opt-in') {
+        throw new Error('Publisher image cannot publish the upgrade-genesis snapshot bundle; use a release that supports --upgrade-genesis-snapshot-bundle')
+      }
+
       const profile = options.awsProfile ? ['--profile', options.awsProfile] : []
       let credentials = JSON.parse(run('aws', ['configure', 'export-credentials', '--format', 'process', ...profile], {env})) as {AccessKeyId?: string; Expiration?: string; SecretAccessKey?: string; SessionToken?: string}
       if (credentials.AccessKeyId && credentials.SecretAccessKey && !credentials.SessionToken && !credentials.Expiration) {
@@ -373,7 +417,7 @@ export async function publishProofProgramBundle(options: PublishProofProgramOpti
       body = run(plan.publisherScript!, args, {env})
     }
 
-    const published = parsePublisherOutput(body)
+    const published = parsePublisherOutput(body, plan.files.length * 2)
     const read = options.anonymousRead ?? anonymousObjectRead
     const files: ProofProgramPublicationV1['files'] = {}
     for (const file of plan.files) {

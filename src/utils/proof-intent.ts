@@ -81,9 +81,13 @@ function validateShape(value: unknown, source: string): void {
     'mockWorkerImage', 'productionWorkerImage', 'proofWorkBind', 'proofWorkPublicUrl',
     'proofWorkTokenFile', 'protocolContextPath', 'proverBind', 'proverPublicUrl',
     'publicS3EndpointUrl', 'readinessEvidencePath', 'resourcesMountPath',
-    'resourcesPersistentVolumeClaim', 'workerTokenFile', 'eagerMaterializer',
+    'resourcesPersistentVolumeClaim', 'upgradeGenesis', 'workerTokenFile', 'eagerMaterializer',
   ], `${source}: proof_topology.deployment`)
   const deployment = mapping(root.deployment, 'deployment')
+  if (deployment.upgradeGenesis !== undefined && typeof deployment.upgradeGenesis !== 'boolean') {
+    throw new TypeError(`${source}: proof_topology.deployment.upgradeGenesis must be a boolean`)
+  }
+
   if (deployment.mockWorkerImage !== undefined) known(deployment.mockWorkerImage, ['digest', 'repository'], `${source}: proof_topology.deployment.mockWorkerImage`)
   if (deployment.eagerMaterializer !== undefined) known(deployment.eagerMaterializer, ['listenPort', 'startBatchHeight', 'stateDir'], `${source}: proof_topology.deployment.eagerMaterializer`)
   if (deployment.productionWorkerImage !== undefined) {

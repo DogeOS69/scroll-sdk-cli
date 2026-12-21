@@ -239,6 +239,29 @@ length. The publication receipt is written only after all 11 public reads pass.
 The Worker bearer token is removed from the publisher environment and is never
 part of the program bundle.
 
+### Upgrade genesis: the snapshot bundle
+
+A bridge reopened from carried state (not a fresh genesis) also needs the
+converter's `protocol-snapshot-bundle.json` on every Worker that proves bridge
+transitions.
+
+1. Set `proofTopology.deployment.upgradeGenesis: true` and compile. The
+   compiled Worker contract then passes
+   `--upgrade-genesis-snapshot-bundle-json /dogeos/artifacts/protocol-snapshot-bundle.json`,
+   the path where the Worker launcher stages published objects.
+2. Put the converter's `protocol-snapshot-bundle.json` beside the protocol
+   context the materials receipt records (`bridge.protocolContextPath`), as the
+   converter writes them.
+3. Publish as above. Scrollsdk publishes the bundle as a 12th object with the
+   core publisher's `--upgrade-genesis-snapshot-bundle`, reads it back
+   anonymously, and binds it into the bundle ID and receipt. It refuses a
+   publisher that can't do this: a core checkout without the flag, or an image
+   without the `dogeos.proof-bundle.upgrade-genesis-snapshot=opt-in` label.
+
+The capacity-manager Worker command then downloads and SHA-256-checks the
+snapshot bundle with the other objects. Leave `upgradeGenesis` unset for a fresh
+genesis: nothing changes, and the publication stays at 11 objects.
+
 ## 6. What remains explicit
 
 After publication, render the Capacity Manager configuration and install it

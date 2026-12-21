@@ -4,6 +4,7 @@ import type {ProofProgramPublicationV1} from '../types/proof-program-publication
 import type {ProverWorkerContractV1} from './proof-topology-compiler.js'
 
 import {digest} from './preparation-io.js'
+import {UPGRADE_GENESIS_SNAPSHOT_PUBLICATION_FILE, UPGRADE_GENESIS_SNAPSHOT_WORKER_OPTION, WORKER_ARTIFACT_ROOT} from './proof-software-release.js'
 
 const quote = (s: string): string => `'${s.replaceAll("'", "'\\''")}'`
 const paths: Record<string, string> = {
@@ -18,6 +19,7 @@ const paths: Record<string, string> = {
 
 // Match Core's all-family renderer; additional published files remain supported.
 const artifactEnvPrefixes: Record<string, string> = {
+  [UPGRADE_GENESIS_SNAPSHOT_PUBLICATION_FILE[1]]: UPGRADE_GENESIS_SNAPSHOT_PUBLICATION_FILE[0],
   'batch/app.vmexe': 'DOGEOS_BATCH_VMEXE',
   'batch/openvm.toml': 'DOGEOS_BATCH_CONFIG',
   'bridge/batch-aggregation.vmexe': 'DOGEOS_AGGREGATION_VMEXE',
@@ -40,14 +42,19 @@ export function workerLaunch(worker: ProverWorkerContractV1, publication: ProofP
   if (!options.has('--worker-id') || !options.has('--worker-token-file')) throw new Error('Compiler Worker is missing its identity/token arguments')
   const drain = Number(argv[argv.indexOf('--drain-timeout-ms') + 1])
   if (!Number.isFinite(drain) || drain > 720_000) throw new Error('Worker drain must fit the reserved 13-minute graceful stop window')
+  // Upgrade genesis only: the compiler passes the snapshot bundle when bridge
+  // proving is enabled; the Worker stages it from the publication like the rest.
+  const workerPaths = options.has(UPGRADE_GENESIS_SNAPSHOT_WORKER_OPTION)
+    ? {...paths, [UPGRADE_GENESIS_SNAPSHOT_WORKER_OPTION]: UPGRADE_GENESIS_SNAPSHOT_PUBLICATION_FILE[1]}
+    : paths
   for (let i = 0; i < argv.length; i++) {
-    if (paths[argv[i]]) argv[i + 1] = `/dogeos/artifacts/${paths[argv[i]]}`
+    if (workerPaths[argv[i]]) argv[i + 1] = `${WORKER_ARTIFACT_ROOT}/${workerPaths[argv[i]]}`
     if (argv[i] === '--worker-id') argv[i + 1] = workerId
     if (argv[i] === '--worker-token-file') argv[i + 1] = '/tmp/scrollsdk-worker.token'
   }
 
-  for (const file of Object.values(paths)) if (!publication.files[file]) throw new Error(`Published Worker resource missing: ${file}`)
-  const commands = ['set -eu', 'umask 077', 'install -d /dogeos/artifacts/chunk /dogeos/artifacts/batch /dogeos/artifacts/bridge',
+  for (const file of Object.values(workerPaths)) if (!publication.files[file]) throw new Error(`Published Worker resource missing: ${file}`)
+  const commands = ['set -eu', 'umask 077', `install -d ${['chunk', 'batch', 'bridge'].map(dir => `${WORKER_ARTIFACT_ROOT}/${dir}`).join(' ')}`,
     architectures.length === 1
       ? `test "$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | tr -d '. ' | head -n 1)" = ${quote(architectures[0])}`
       : `case "$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | tr -d '. ' | head -n 1)" in ${architectures.map(value => quote(value)).join('|')}) ;; *) exit 1 ;; esac`,
@@ -63,7 +70,7 @@ export function workerLaunch(worker: ProverWorkerContractV1, publication: ProofP
     const prefix = Object.hasOwn(artifactEnvPrefixes, relative) ? artifactEnvPrefixes[relative] : `DOGEOS_ARTIFACT_${digest(relative).toUpperCase()}`
     env[`${prefix}_URL`] = entry.url
     env[`${prefix}_SHA256`] = entry.sha256
-    const target = `/dogeos/artifacts/${relative}`
+    const target = `${WORKER_ARTIFACT_ROOT}/${relative}`
     commands.push(`install -d ${quote(path.posix.dirname(target))}`,
       `curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 10 --speed-limit 1024 --speed-time 30 --max-time 600 --retry 2 "$${prefix}_URL" -o ${quote(target)}`,
       `printf '%s  %s\\n' "$${prefix}_SHA256" ${quote(target)} | sha256sum --check --status`)

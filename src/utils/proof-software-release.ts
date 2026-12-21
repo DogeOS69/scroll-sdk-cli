@@ -32,6 +32,17 @@ export const PROOF_PUBLICATION_FILES = [
   ['DOGEOS_PROTOCOL_CONTEXT', 'protocol_context.json'],
 ] as const
 
+/**
+ * Upgrade genesis only: the converter's snapshot bundle, the publisher's opt-in
+ * 12th object (`--upgrade-genesis-snapshot-bundle`). Images that support it carry
+ * `dogeos.proof-bundle.upgrade-genesis-snapshot=opt-in`.
+ */
+export const UPGRADE_GENESIS_SNAPSHOT_PUBLICATION_FILE = ['DOGEOS_UPGRADE_SNAPSHOT_BUNDLE', 'protocol-snapshot-bundle.json'] as const
+export const UPGRADE_GENESIS_SNAPSHOT_WORKER_OPTION = '--upgrade-genesis-snapshot-bundle-json'
+/** Where every Worker launcher stages published objects. */
+export const WORKER_ARTIFACT_ROOT = '/dogeos/artifacts'
+export const UPGRADE_GENESIS_SNAPSHOT_WORKER_PATH = `${WORKER_ARTIFACT_ROOT}/${UPGRADE_GENESIS_SNAPSHOT_PUBLICATION_FILE[1]}`
+
 export interface ProofSoftwareRelease {
   /** repository@sha256 references. An official release's images all carry `revision`; a label that differs is reported. */
   images: Record<ProofReleaseImageName, string>

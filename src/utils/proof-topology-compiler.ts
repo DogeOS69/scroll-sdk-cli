@@ -15,6 +15,7 @@ import type {
 import {canonicalDogecoinNetwork} from './dogecoin-network.js'
 import {DOGECOIN_RPC_CREDENTIAL_PLACEHOLDER, ETHEREUM_BEACON_PLACEHOLDER, ETHEREUM_RPC_PLACEHOLDER, resolveEthereumRpc, sanitizeEthereumRpcToml} from './ethereum-rpc-secrets.js'
 import {removeRetiredBatchWitnessSources} from './proof-coordinator-config.js'
+import {UPGRADE_GENESIS_SNAPSHOT_WORKER_PATH} from './proof-software-release.js'
 import {buildS3PublicBaseUrl} from './s3-archive.js'
 
 export const DEFAULT_PROOF_TOPOLOGY_OUTPUT = '.data/generated/proof-topology'
@@ -725,6 +726,9 @@ export function compileProofTopology(options: CompileProofTopologyOptions): Vali
           : {}),
       },
       schema_version: 1,
+      // Upgrade genesis only: the Worker reads the snapshot bundle its launcher
+      // staged from the program publication. No in-cluster service reads it.
+      ...(deployment.upgradeGenesis ? {upgrade_genesis_snapshot_bundle_json: UPGRADE_GENESIS_SNAPSHOT_WORKER_PATH} : {}),
       withdrawal_processor: {
         allow_insecure_http: !socketIsLoopback(proofWorkBind),
         base_config_path: mountedInput(wpName),

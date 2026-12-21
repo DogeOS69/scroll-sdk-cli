@@ -200,6 +200,21 @@ describe('Core capacity manager', () => {
     expect(Object.keys(values.manager.workerEnv)).to.have.length(22)
   })
 
+  it('stages the upgrade-genesis snapshot bundle only when the Worker contract passes it', () => {
+    const input = fixture()
+    expect(workerLaunch(input.worker, input.publication, '{worker_id}', '89').command).not.to.include('protocol-snapshot-bundle.json')
+    const worker = {...input.worker, argv: [...input.worker.argv, '--upgrade-genesis-snapshot-bundle-json', '/app/v2/protocol-snapshot-bundle.json']}
+    expect(() => workerLaunch(worker, input.publication, '{worker_id}', '89')).to.throw('Published Worker resource missing: protocol-snapshot-bundle.json')
+    const snapshot = {key: 'p/protocol-snapshot-bundle.json', sha256: 'c'.repeat(64), sizeBytes: 9, url: 'https://s3.example.invalid/b/p/protocol-snapshot-bundle.json'}
+    const publication = {...input.publication, files: {...input.publication.files, 'protocol-snapshot-bundle.json': snapshot}}
+    const launch = workerLaunch(worker, publication, '{worker_id}', '89')
+    expect(launch.env.DOGEOS_UPGRADE_SNAPSHOT_BUNDLE_URL).to.equal(snapshot.url)
+    expect(launch.env.DOGEOS_UPGRADE_SNAPSHOT_BUNDLE_SHA256).to.equal(snapshot.sha256)
+    expect(launch.command).to.include(`-o '/dogeos/artifacts/protocol-snapshot-bundle.json'`)
+    expect(launch.command).to.include(`'--upgrade-genesis-snapshot-bundle-json' '/dogeos/artifacts/protocol-snapshot-bundle.json'`)
+    expect(launch.command).not.to.include('/app/v2/')
+  })
+
   it('requires Core-compatible controller transport without disclosing rejected URLs', () => {
     for (const url of ['https://controller.example.invalid', 'https://controller.example.invalid:8443/api/', 'http://127.0.0.1:3000', 'http://127.1.2.3:3000', 'http://[::1]:3000']) expect(capacityManagerDstackUrl(url)).to.equal(url)
     for (const url of [undefined, '', 'http://dstack-controller.chain.svc:3000', 'http://localhost:3000', 'http://192.0.2.1:3000', 'ftp://controller.example.invalid', 'https://user:FAKE_PASSWORD@controller.example.invalid', 'https://controller.example.invalid/?token=FAKE_TOKEN', 'https://controller.example.invalid/#fragment', 'https://<TODO>', 'https://controller.example.invalid?']) {
