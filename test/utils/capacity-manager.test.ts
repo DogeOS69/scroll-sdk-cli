@@ -2,7 +2,8 @@
 import * as toml from '@iarna/toml'
 import {expect} from 'chai'
 import * as yaml from 'js-yaml'
-import {execFileSync} from 'node:child_process'
+import {execFileSync, spawnSync} from 'node:child_process'
+import {createHash} from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -213,6 +214,48 @@ describe('Core capacity manager', () => {
     expect(launch.command).to.include(`-o '/dogeos/artifacts/protocol-snapshot-bundle.json'`)
     expect(launch.command).to.include(`'--upgrade-genesis-snapshot-bundle-json' '/dogeos/artifacts/protocol-snapshot-bundle.json'`)
     expect(launch.command).not.to.include('/app/v2/')
+  })
+
+  it('does not start the Worker when only the snapshot bundle is corrupted in transit', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cm-snapshot-checksum-'))
+    try {
+      const input = fixture()
+      const name = 'protocol-snapshot-bundle.json'
+      const bin = path.join(root, 'bin')
+      const served = path.join(root, 'served')
+      const started = path.join(root, 'started')
+      fs.mkdirSync(bin)
+      const stub = (file: string, body: string) => fs.writeFileSync(path.join(bin, file), `#!/bin/sh\n${body}\n`, {mode: 0o755})
+      stub('nvidia-smi', 'echo 8.9')
+      // The launcher passes the URL, then -o and the target, as the last three arguments.
+      stub('curl', `while [ $# -gt 3 ]; do shift; done; cp "${served}/\${1#https://s3.example.invalid/}" "$3"`)
+      stub('prover-worker', `: > '${started}'`)
+      const files: typeof input.publication.files = {}
+      for (const relative of [...Object.keys(input.publication.files), name]) {
+        const file = path.join(served, relative)
+        fs.mkdirSync(path.dirname(file), {recursive: true})
+        fs.writeFileSync(file, relative)
+        files[relative] = {key: relative, sha256: createHash('sha256').update(relative).digest('hex'), sizeBytes: relative.length, url: `https://s3.example.invalid/${relative}`}
+      }
+
+      const worker = {...input.worker, argv: [...input.worker.argv, '--upgrade-genesis-snapshot-bundle-json', `/dogeos/artifacts/${name}`]}
+      const launch = workerLaunch(worker, {...input.publication, files}, 'worker', '89')
+      const command = launch.command
+        .replaceAll('/dogeos/artifacts', path.join(root, 'artifacts'))
+        .replaceAll('/tmp/scrollsdk-worker.token', path.join(root, 'worker.token'))
+        .replaceAll('/usr/local/bin/prover-worker', path.join(bin, 'prover-worker'))
+      const start = () => spawnSync('sh', ['-c', command], {encoding: 'utf8', env: {...launch.env, DOGEOS_PROVER_WORKER_TOKEN: 'fake-token', PATH: `${bin}:${process.env.PATH}`}})
+
+      const intact = start()
+      expect(intact.status, intact.stderr).to.equal(0)
+      expect(fs.existsSync(started)).to.equal(true)
+      fs.rmSync(started)
+
+      fs.writeFileSync(path.join(served, name), 'corrupted')
+      expect(start().status).not.to.equal(0)
+      expect(fs.readFileSync(path.join(root, 'artifacts', name), 'utf8')).to.equal('corrupted')
+      expect(fs.existsSync(started)).to.equal(false)
+    } finally {fs.rmSync(root, {force: true, recursive: true})}
   })
 
   it('requires Core-compatible controller transport without disclosing rejected URLs', () => {

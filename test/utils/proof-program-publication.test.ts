@@ -222,6 +222,8 @@ describe('real-proof program bundle publication', () => {
     return `${lines.join('\n')}\n`
   }
 
+  const snapshotBundle = (stateHash: string) => JSON.stringify({genesis_state: {state_hash: stateHash}, snapshot_kind: 'upgrade_genesis'})
+
   /** An upgrade-genesis deployment: the compiled Worker reads a snapshot bundle, written beside the protocol context. */
   function upgradeGenesis(workerPath = '/dogeos/artifacts/protocol-snapshot-bundle.json', publisherSupport = true): void {
     const topology = path.join(root, '.data/generated/proof-topology')
@@ -230,7 +232,7 @@ describe('real-proof program bundle publication', () => {
     worker.argv.push('--upgrade-genesis-snapshot-bundle-json', workerPath)
     fs.writeFileSync(workerFile, JSON.stringify(worker))
     rebindProofTopologyBundleRevision(topology)
-    fs.writeFileSync(path.join(root, '.data/protocol-snapshot-bundle.json'), 'snapshot bundle bound to the protocol context')
+    fs.writeFileSync(path.join(root, '.data/protocol-snapshot-bundle.json'), snapshotBundle(hash('1', 64)))
     if (publisherSupport) fs.appendFileSync(path.join(core, 'tools/real-proving/publish-real-proving-bundle.sh'), '    --upgrade-genesis-snapshot-bundle) UPGRADE_SNAPSHOT=1; shift ;;\n')
   }
 
@@ -309,7 +311,7 @@ describe('real-proof program bundle publication', () => {
     const materials = readProofMaterials(path.join(root, common().materialsReceipt), root)
     const check = () => assertProofPublicationContent(root, {topology: {bundleDir: common().topologyBundle}} as any, materials, result.receipt)
     expect(check).not.to.throw()
-    fs.appendFileSync(path.join(root, '.data/protocol-snapshot-bundle.json'), '\nchanged\n')
+    fs.appendFileSync(path.join(root, '.data/protocol-snapshot-bundle.json'), '\n')
     expect(check).to.throw('Publication content differs from selected material: protocol-snapshot-bundle.json')
   })
 
@@ -317,6 +319,46 @@ describe('real-proof program bundle publication', () => {
     upgradeGenesis()
     fs.rmSync(path.join(root, '.data/protocol-snapshot-bundle.json'))
     expect(() => planProofProgramPublication(common())).to.throw('Upgrade-genesis snapshot bundle beside the protocol context does not exist')
+  })
+
+  it('refuses a snapshot bundle that is not the one the Bridge was baked from', () => {
+    upgradeGenesis()
+    const file = path.join(root, '.data/protocol-snapshot-bundle.json')
+    fs.writeFileSync(file, snapshotBundle(hash('2', 64)))
+    expect(() => planProofProgramPublication(common())).to.throw(`genesis state ${hash('2', 64)} does not match the Bridge bake ${hash('1', 64)}`)
+    fs.writeFileSync(file, '{}')
+    expect(() => planProofProgramPublication(common())).to.throw('has no genesis_state.state_hash')
+    fs.writeFileSync(file, 'truncated {')
+    expect(() => planProofProgramPublication(common())).to.throw('is not valid JSON')
+  })
+
+  for (const [fault, edit] of [
+    ['drops', (body: string) => body.replaceAll('DOGEOS_UPGRADE_SNAPSHOT_BUNDLE_', 'DOGEOS_UNRELATED_')],
+    ['relocates', (body: string) => body.replace('/protocol-snapshot-bundle.json', '/renamed-snapshot-bundle.json')],
+    ['misreports the digest of', (body: string) => body.replace(/(?<=DOGEOS_UPGRADE_SNAPSHOT_BUNDLE_SHA256=).*/, '0'.repeat(64))],
+  ] as const) it(`refuses 24-pair publisher output that ${fault} the snapshot bundle`, async () => {
+    upgradeGenesis()
+    let pairs = 0
+    let message = ''
+    try {
+      await publishProofProgramBundle({
+        ...common(),
+        // A reader that serves any URL correctly, so only the output binding can refuse.
+        anonymousRead: async url => published.get(url) ?? [...published.values()].at(-1)!,
+        output: '.data/publication.json',
+        run(command, args, options) {
+          const body = run(command, args, options)
+          if (command === 'git') return body
+          const edited = edit(body)
+          pairs = edited.trim().split('\n').length
+          return edited
+        },
+      })
+    } catch (error) {message = (error as Error).message}
+
+    expect(pairs).to.equal(24)
+    expect(message).to.equal('Publisher output does not bind the staged protocol-snapshot-bundle.json')
+    expect(fs.existsSync(path.join(root, '.data/publication.json'))).to.equal(false)
   })
 
   it('refuses a compiled snapshot path that no Worker launcher stages', () => {

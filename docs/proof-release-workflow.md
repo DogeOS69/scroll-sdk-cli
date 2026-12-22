@@ -248,11 +248,25 @@ transitions.
 1. Set `proofTopology.deployment.upgradeGenesis: true` and compile. The
    compiled Worker contract then passes
    `--upgrade-genesis-snapshot-bundle-json /dogeos/artifacts/protocol-snapshot-bundle.json`,
-   the path where the Worker launcher stages published objects.
-2. Put the converter's `protocol-snapshot-bundle.json` beside the protocol
+   the path where the Worker launcher stages published objects. The compiler
+   adds the argument only when bridge material is staged.
+2. Check the compiled argument before publishing:
+
+   ```bash
+   jq -r '.argv | index("--upgrade-genesis-snapshot-bundle-json") as $i
+     | if $i then .[$i + 1] else error("snapshot argument missing: recompile") end' \
+     .data/generated/proof-topology/prover-worker-v1.json
+   ```
+
+   It must print the path above. Publication follows this compiled argument, not
+   the `upgradeGenesis` setting: without the argument it publishes the 11
+   fresh-genesis objects and reports no error.
+3. Put the converter's `protocol-snapshot-bundle.json` beside the protocol
    context the materials receipt records (`bridge.protocolContextPath`), as the
-   converter writes them.
-3. Publish as above. Scrollsdk publishes the bundle as a 12th object with the
+   converter writes them. Its `genesis_state.state_hash` must equal the
+   `bridge.genesisStateHash` in the materials receipt; publication refuses a
+   bundle from another conversion.
+4. Publish as above. Scrollsdk publishes the bundle as a 12th object with the
    core publisher's `--upgrade-genesis-snapshot-bundle`, reads it back
    anonymously, and binds it into the bundle ID and receipt. It refuses a
    publisher that can't do this: a core checkout without the flag, or an image

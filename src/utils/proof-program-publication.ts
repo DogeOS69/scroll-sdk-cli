@@ -157,6 +157,29 @@ function workerNeedsUpgradeSnapshot(topology: ValidatedProofTopologyBundle): boo
   return true
 }
 
+/**
+ * The converter writes the snapshot bundle beside the protocol context. The
+ * bridge program commits to the bundle's genesis state, so a bundle from another
+ * conversion is refused here instead of by every Worker at start-up.
+ */
+function upgradeSnapshotSource(protocolContext: string, bridgeGenesisStateHash: string): string {
+  const name = UPGRADE_GENESIS_SNAPSHOT_PUBLICATION_FILE[1]
+  const file = regularFile(path.join(path.dirname(protocolContext), name), 'Upgrade-genesis snapshot bundle beside the protocol context')
+  let stateHash: unknown
+  try {
+    stateHash = JSON.parse(fs.readFileSync(file, 'utf8'))?.genesis_state?.state_hash
+  } catch {
+    throw new Error(`Upgrade-genesis snapshot bundle is not valid JSON: ${file}`)
+  }
+
+  if (typeof stateHash !== 'string' || !/^0x[\da-f]{64}$/.test(stateHash)) throw new Error(`Upgrade-genesis snapshot bundle has no genesis_state.state_hash: ${file}`)
+  if (stateHash !== bridgeGenesisStateHash) {
+    throw new Error(`Upgrade-genesis snapshot bundle genesis state ${stateHash} does not match the Bridge bake ${bridgeGenesisStateHash}; use the ${name} the Bridge was baked from`)
+  }
+
+  return file
+}
+
 function materialPath(deploymentDir: string, file: {path: string}, label: string): string {
   return regularFile(path.resolve(deploymentDir, file.path), label)
 }
@@ -179,9 +202,8 @@ function sourceMap(
   )
   const protocol = regularFile(path.resolve(deploymentDir, bridge.protocolContextPath), 'Deployment protocol context')
   if (sha256(protocol) !== bridge.protocolContextSha256) throw new Error('Deployment protocol context changed after Bridge bake')
-  // The converter writes the snapshot bundle beside the protocol context it is bound to.
   const snapshot: Array<[string, string]> = workerNeedsUpgradeSnapshot(topology)
-    ? [[UPGRADE_GENESIS_SNAPSHOT_PUBLICATION_FILE[1], regularFile(path.join(path.dirname(protocol), UPGRADE_GENESIS_SNAPSHOT_PUBLICATION_FILE[1]), 'Upgrade-genesis snapshot bundle beside the protocol context')]]
+    ? [[UPGRADE_GENESIS_SNAPSHOT_PUBLICATION_FILE[1], upgradeSnapshotSource(protocol, bridge.genesisStateHash)]]
     : []
   return new Map([
     ['batch/app.vmexe', materialPath(deploymentDir, software.batchAppExe, 'Batch vmexe')],
