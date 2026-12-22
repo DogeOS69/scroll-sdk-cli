@@ -211,7 +211,29 @@ describe('real-proof program bundle publication', () => {
       lines.push(`${prefix}_URL=${url}`, `${prefix}_SHA256=${sha256}`)
     }
 
+    if (args.includes('--upgrade-genesis-snapshot-bundle')) {
+      const relative = 'protocol-snapshot-bundle.json'
+      const body = fs.readFileSync(path.join(staged, relative))
+      const url = `${endpoint}/${bucket}/${keyPrefix}/${relative}`
+      published.set(url, {sha256: digest(body), sizeBytes: body.length})
+      lines.push(`DOGEOS_UPGRADE_SNAPSHOT_BUNDLE_URL=${url}`, `DOGEOS_UPGRADE_SNAPSHOT_BUNDLE_SHA256=${digest(body)}`)
+    }
+
     return `${lines.join('\n')}\n`
+  }
+
+  const snapshotBundle = (stateHash: string) => JSON.stringify({genesis_state: {state_hash: stateHash}, snapshot_kind: 'upgrade_genesis'})
+
+  /** An upgrade-genesis deployment: the compiled Worker reads a snapshot bundle, written beside the protocol context. */
+  function upgradeGenesis(workerPath = '/dogeos/artifacts/protocol-snapshot-bundle.json', publisherSupport = true): void {
+    const topology = path.join(root, '.data/generated/proof-topology')
+    const workerFile = path.join(topology, 'prover-worker-v1.json')
+    const worker = JSON.parse(fs.readFileSync(workerFile, 'utf8'))
+    worker.argv.push('--upgrade-genesis-snapshot-bundle-json', workerPath)
+    fs.writeFileSync(workerFile, JSON.stringify(worker))
+    rebindProofTopologyBundleRevision(topology)
+    fs.writeFileSync(path.join(root, '.data/protocol-snapshot-bundle.json'), snapshotBundle(hash('1', 64)))
+    if (publisherSupport) fs.appendFileSync(path.join(core, 'tools/real-proving/publish-real-proving-bundle.sh'), '    --upgrade-genesis-snapshot-bundle) UPGRADE_SNAPSHOT=1; shift ;;\n')
   }
 
   const common = () => ({
@@ -267,7 +289,7 @@ describe('real-proof program bundle publication', () => {
     expect(check).to.throw('Publication content bundle ID')
     result.receipt.bundleId = plan.bundleId
     delete result.receipt.files[key]
-    expect(check).to.throw('exactly the eleven')
+    expect(check).to.throw('exactly the 11 canonical')
   })
 
   it('refuses publication source paths through a symlinked material directory', async () => {
@@ -277,6 +299,76 @@ describe('real-proof program bundle publication', () => {
     fs.renameSync(directory, `${directory}-original`)
     fs.symlinkSync(`${directory}-original`, directory, 'dir')
     expect(() => assertProofPublicationContent(root, {topology: {bundleDir: common().topologyBundle}} as any, materials, result.receipt)).to.throw('symlink')
+  })
+
+  it('publishes and checks the upgrade-genesis snapshot bundle as a 12th object when the Worker reads it', async () => {
+    upgradeGenesis()
+    const plan = planProofProgramPublication(common())
+    expect(plan.files.map(file => file.relativePath)).to.include('protocol-snapshot-bundle.json').and.have.length(12)
+    const result = await publishProofProgramBundle({...common(), anonymousRead: async url => published.get(url)!, output: '.data/publication.json'})
+    expect(publisherInvocation!.args).to.include('--upgrade-genesis-snapshot-bundle')
+    expect(result.receipt.files['protocol-snapshot-bundle.json'].key).to.equal(`${plan.artifactStore.keyPrefix}/protocol-snapshot-bundle.json`)
+    const materials = readProofMaterials(path.join(root, common().materialsReceipt), root)
+    const check = () => assertProofPublicationContent(root, {topology: {bundleDir: common().topologyBundle}} as any, materials, result.receipt)
+    expect(check).not.to.throw()
+    fs.appendFileSync(path.join(root, '.data/protocol-snapshot-bundle.json'), '\n')
+    expect(check).to.throw('Publication content differs from selected material: protocol-snapshot-bundle.json')
+  })
+
+  it('refuses an upgrade-genesis Worker without its snapshot bundle', () => {
+    upgradeGenesis()
+    fs.rmSync(path.join(root, '.data/protocol-snapshot-bundle.json'))
+    expect(() => planProofProgramPublication(common())).to.throw('Upgrade-genesis snapshot bundle beside the protocol context does not exist')
+  })
+
+  it('refuses a snapshot bundle that is not the one the Bridge was baked from', () => {
+    upgradeGenesis()
+    const file = path.join(root, '.data/protocol-snapshot-bundle.json')
+    fs.writeFileSync(file, snapshotBundle(hash('2', 64)))
+    expect(() => planProofProgramPublication(common())).to.throw(`genesis state ${hash('2', 64)} does not match the Bridge bake ${hash('1', 64)}`)
+    fs.writeFileSync(file, '{}')
+    expect(() => planProofProgramPublication(common())).to.throw('has no genesis_state.state_hash')
+    fs.writeFileSync(file, 'truncated {')
+    expect(() => planProofProgramPublication(common())).to.throw('is not valid JSON')
+  })
+
+  for (const [fault, edit] of [
+    ['drops', (body: string) => body.replaceAll('DOGEOS_UPGRADE_SNAPSHOT_BUNDLE_', 'DOGEOS_UNRELATED_')],
+    ['relocates', (body: string) => body.replace('/protocol-snapshot-bundle.json', '/renamed-snapshot-bundle.json')],
+    ['misreports the digest of', (body: string) => body.replace(/(?<=DOGEOS_UPGRADE_SNAPSHOT_BUNDLE_SHA256=).*/, '0'.repeat(64))],
+  ] as const) it(`refuses 24-pair publisher output that ${fault} the snapshot bundle`, async () => {
+    upgradeGenesis()
+    let pairs = 0
+    let message = ''
+    try {
+      await publishProofProgramBundle({
+        ...common(),
+        // A reader that serves any URL correctly, so only the output binding can refuse.
+        anonymousRead: async url => published.get(url) ?? [...published.values()].at(-1)!,
+        output: '.data/publication.json',
+        run(command, args, options) {
+          const body = run(command, args, options)
+          if (command === 'git') return body
+          const edited = edit(body)
+          pairs = edited.trim().split('\n').length
+          return edited
+        },
+      })
+    } catch (error) {message = (error as Error).message}
+
+    expect(pairs).to.equal(24)
+    expect(message).to.equal('Publisher output does not bind the staged protocol-snapshot-bundle.json')
+    expect(fs.existsSync(path.join(root, '.data/publication.json'))).to.equal(false)
+  })
+
+  it('refuses a compiled snapshot path that no Worker launcher stages', () => {
+    upgradeGenesis('/app/v2/protocol-snapshot-bundle.json')
+    expect(() => planProofProgramPublication(common())).to.throw('recompile with proofTopology.deployment.upgradeGenesis')
+  })
+
+  it('refuses a core publisher that cannot publish the snapshot bundle', () => {
+    upgradeGenesis(undefined, false)
+    expect(() => planProofProgramPublication(common())).to.throw('cannot publish the upgrade-genesis snapshot bundle')
   })
 
   it('plans a content-addressed 11-file release without calling the publisher', () => {
@@ -364,6 +456,50 @@ describe('real-proof program bundle publication', () => {
     expect(result.receipt.publisherImage).to.equal(release.images['proof-bundle-publisher'])
     expect(result.receipt.releaseSha256).to.equal(digest(body))
     expect(JSON.stringify(result.receipt)).not.to.include('temporary-secret')
+  })
+
+  for (const supported of [true, false]) it(`publishes the snapshot bundle from a pinned image only if it carries the opt-in label (${supported ? 'labelled' : 'older image'})`, async () => {
+    upgradeGenesis()
+    const release = releaseFixture(coreRevision)
+    const materials = JSON.parse(fs.readFileSync(path.join(root, '.data/proof-materials-v1.json'), 'utf8'))
+    for (const [key, name] of [['productionWorker', 'prover-worker-cuda'], ['topologyCompiler', 'dogeos-proof-topology']] as const) {
+      release.images[name] = `${materials.images[key].repository}@${materials.images[key].digest}`
+    }
+
+    const body = JSON.stringify(release)
+    fs.writeFileSync(path.join(root, 'release.json'), body)
+    let invocation: string[] | undefined
+    const publish = () => publishProofProgramBundle({
+      ...common(), anonymousRead: async url => published.get(url)!, coreDir: undefined, output: '.data/publication.json',
+      release: 'release.json', releaseSha256: digest(body),
+      run(command, args, options) {
+        if (command === 'aws') return JSON.stringify({AccessKeyId: 'temporary-id', Expiration: new Date(Date.now() + 600_000).toISOString(), SecretAccessKey: 'temporary-secret', SessionToken: 'temporary-session'})
+        if (args[0] === 'pull') return ''
+        if (args[0] === 'image') {
+          const label = args.at(-1)!
+          if (label.includes('proof-bundle.mapping')) return 'v1-11-files'
+          if (label.includes('upgrade-genesis-snapshot')) return supported ? 'opt-in' : ''
+          return coreRevision
+        }
+
+        invocation = args
+        const mount = args[args.indexOf('--mount') + 1]
+        const scriptArgs = args.slice(args.indexOf('--bundle-dir'))
+        scriptArgs[1] = mount.slice('type=bind,src='.length).split(',dst=')[0]
+        return run('publisher', scriptArgs, options)
+      },
+    })
+    if (supported) {
+      const result = await publish()
+      expect(invocation).to.include('--upgrade-genesis-snapshot-bundle')
+      expect(Object.keys(result.receipt.files)).to.have.length(12)
+    } else {
+      let message = ''
+      try {await publish()} catch (error) {message = (error as Error).message}
+      expect(message).to.include('Publisher image cannot publish the upgrade-genesis snapshot bundle')
+      expect(invocation).to.equal(undefined)
+      expect(fs.existsSync(path.join(root, '.data/publication.json'))).to.equal(false)
+    }
   })
 
   it('reports and records a publisher from another revision', async () => {

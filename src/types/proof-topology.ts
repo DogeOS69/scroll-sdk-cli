@@ -109,6 +109,12 @@ export interface ProofTopologyDeploymentConfig {
   resourcesMountPath?: string
   /** Existing PVC pre-populated with proof material at resourcesMountPath. */
   resourcesPersistentVolumeClaim?: string
+  /**
+   * A bridge reopened from carried state. Workers then read the converter's
+   * protocol-snapshot-bundle.json, published beside the protocol context and
+   * staged by the Worker launcher. Leave unset for a fresh genesis.
+   */
+  upgradeGenesis?: boolean
   /** Coordinator-only master file; workers use /app/secrets/prover-worker-credential. */
   workerTokenFile?: string
 }

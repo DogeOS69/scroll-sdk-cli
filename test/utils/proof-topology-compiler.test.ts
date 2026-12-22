@@ -80,6 +80,11 @@ process.stderr.write('captured compiler input'); process.exit(17);
     expect(context.prover_worker.worker_credential_file).to.equal('/app/secrets/prover-worker-credential')
     expect(context.network).to.equal('mainnet')
     expect(context.proof_coordinator.bridge.dogecoin_network).to.equal('mainnet')
+    expect(context).not.to.have.property('upgrade_genesis_snapshot_bundle_json')
+    topology.deployment.upgradeGenesis = true
+    expect(compile).to.throw('captured compiler input')
+    expect(JSON.parse(fs.readFileSync(capture, 'utf8')).upgrade_genesis_snapshot_bundle_json).to.equal('/dogeos/artifacts/protocol-snapshot-bundle.json')
+    delete topology.deployment.upgradeGenesis
     for (network of ['testnet', 'regtest']) {
       expect(compile).to.throw('captured compiler input')
       expect(JSON.parse(fs.readFileSync(capture, 'utf8')).proof_coordinator.bridge.dogecoin_network).to.equal(network)
