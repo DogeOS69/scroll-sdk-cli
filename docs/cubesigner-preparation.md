@@ -235,6 +235,15 @@ Deferred steps stay incomplete. Stale signer files are excluded from unrelated
 upload. Later, rerun signer-session and upload without the flag; completed unrelated
 steps are not repeated. A valid seed is reused, never automatically rotated.
 
+Deferring the signer also defers the withdrawal processor. Other services may be
+installed, up to and including the TSO, but do not install the withdrawal
+processor until `make install-cubesigner-signer` has passed and the signer is
+ready. A withdrawal processor started without the signer proposes a WF
+transaction that the TSO cannot complete, and the withdrawal processor does not
+retry an AdvanceL2 with a proposal on record until another WF transaction moves
+its replay head. The SDK Makefile's
+`install-withdrawal-processor` refuses to run in that state.
+
 An interrupted creation leaves `.scrollsdk/cubesigner-session-creation.json`.
 If the provider may have created a session but the seed was not saved, recover
 the private seed or explicitly revoke that session before archiving the journal
