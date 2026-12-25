@@ -465,30 +465,32 @@ else console.log('{}');
     expect(current).to.deep.include({backendRemovals: [], serverConfigChanged: false})
   })
 
-  it('names the live Secrets when they do not match local credentials and applies nothing', async () => {
+  it('names leftover Secrets only when the live encryption key differs, and applies nothing', async () => {
     importBoth()
     generate()
     const state = readDstackCredentials()!
-    const encode = (value: string) => Buffer.from(value).toString('base64')
+    const secret = (name: string, key: string, value: string) => ({data: {[key]: Buffer.from(value).toString('base64')}, metadata: {name}})
     const foreignKey = Buffer.alloc(32, 7).toString('base64')
-    const server = {data: {'config.yml': encode(renderDstackServerConfig(state))}, metadata: {name: 'dstack-controller-config'}}
-    const auth = {data: {'admin-token': encode(state.adminToken)}, metadata: {name: 'dstack-controller-auth'}}
-    const foreignServer = {...server, data: {'config.yml': encode(renderDstackServerConfig({...state, encryptionKey: foreignKey}))}}
-    const foreignAuth = {...auth, data: {'admin-token': encode('DO-NOT-PRINT-THIS')}}
-    for (const [items, reason] of [[[foreignServer, auth], 'encryption keys differ'], [[server, foreignAuth], 'admin token differs']] as const) {
+    const server = secret('dstack-controller-config', 'config.yml', renderDstackServerConfig(state))
+    const foreignServer = secret('dstack-controller-config', 'config.yml', renderDstackServerConfig({...state, encryptionKey: foreignKey}))
+    const foreignAuth = secret('dstack-controller-auth', 'admin-token', 'DO-NOT-PRINT-THIS')
+    const failure = async (items: unknown[]) => {
       const calls: string[][] = []
       let message = ''
       try {
         await publication(async args => {calls.push(args); return JSON.stringify({items})})
       } catch (error) {message = (error as Error).message}
 
-      expect(message).to.include(reason)
-        .and.include('delete Secrets [dstack-controller-config, dstack-controller-auth] in namespace default')
-        .and.include('Never delete them for a controller or database you still use')
-        .and.not.include('DO-NOT-PRINT-THIS')
-        .and.not.include(foreignKey)
       expect(calls.some(args => args.includes('apply'))).to.equal(false)
+      expect(message).to.not.include('DO-NOT-PRINT-THIS').and.not.include(foreignKey)
+      return message
     }
+
+    expect(await failure([foreignServer, foreignAuth])).to.include('encryption keys differ')
+      .and.include('Secrets [dstack-controller-config, dstack-controller-auth] in context isolated-e2e, namespace default')
+      .and.include('helm uninstall also keeps the SQLite volume')
+    // A matching key means the same controller, so its Secrets are not leftovers.
+    expect(await failure([server, foreignAuth])).to.include('admin token differs').and.not.include('leftovers')
   })
 
   it('rejects conflicting Secret names and mismatched production values', async () => {
