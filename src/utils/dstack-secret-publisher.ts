@@ -18,6 +18,13 @@ function privateYaml(content: string): unknown {
   }
 }
 
+/** The CLI applies these Secrets, so `helm uninstall dstack-controller` leaves them behind. Names only. */
+function leftoverSecretsHint(names: string[], context: string, namespace: string): string {
+  return ` If the controller was uninstalled and you are deploying a fresh one, these are leftovers that Helm does not delete: Secrets [${names.join(', ')}] in context ${context}, namespace ${namespace}. `
+    + 'Before deleting them, confirm that its rented GPU instances are gone and that its database is retired too: helm uninstall also keeps the SQLite volume, and an external PostgreSQL database remains. '
+    + 'Back the Secrets up first, because a kept database cannot be read without its encryption key'
+}
+
 /** Read the exact managed files, never glob arbitrary Secret manifests. */
 export function loadDstackSecretPublication(config: DstackControllerConfig, valuesFile: string, namespace: string): DstackSecret[] {
   return readDstackSecretPublication(config, valuesFile, namespace).secrets
@@ -310,7 +317,8 @@ export async function publishDstackSecrets(options: {
       const keys = server?.encryption?.keys as Array<{name?: string; secret?: string; type?: string}> | undefined
       if (!Array.isArray(keys) || keys.length !== 1 || keys[0]?.name !== expectedKeys[0].name
         || keys[0]?.type !== 'aes' || keys[0]?.secret !== state.encryptionKey) {
-        throw new Error('Existing controller encryption keys differ from local state; restore matching state before publishing')
+        throw new Error('Existing controller encryption keys differ from local state; restore matching state before publishing.'
+          + leftoverSecretsHint(live.items!.flatMap(item => item.metadata?.name ?? []), options.context, options.namespace))
       }
     }
   }

@@ -224,10 +224,10 @@ scrollsdk setup push-secrets --dstack-only \
 Uploading checks exact Secret references against the production values,
 rejects stale generated credentials, and sends only the selected managed files.
 Old/unrelated files under `secrets/` are not uploaded. It reads existing controller
-config/auth Secrets and refuses to replace differing encryption keys or admin
-tokens. It then performs server-side dry-run and server-side apply, without
-forcing field ownership conflicts. Kubernetes must allow reading those Secrets
-and applying the selected bundle. API failures are redacted because error bodies
+config/auth/monitoring Secrets and refuses to replace differing encryption keys,
+admin tokens or monitoring tokens. It then performs server-side dry-run and
+server-side apply, without forcing field ownership conflicts. Kubernetes must
+allow reading those Secrets and applying the selected bundle. API failures are redacted because error bodies
 can contain credential values. The exception is a field ownership conflict: the
 error then names the conflicting field managers and field paths, which never
 contain Secret values, and the rest of the response stays suppressed. Such a
@@ -236,6 +236,23 @@ with `kubectl patch`. Carry that change into the CLI inputs before retrying;
 forcing the apply would silently discard it. The local `--dry-run` does not test RBAC or live
 identity compatibility. Applying several Secrets is not atomic; retry after
 fixing a partial failure using the same private state.
+
+`helm uninstall dstack-controller` deletes neither these Secrets, which the CLI
+applied, nor the retained volume with the SQLite database. An external PostgreSQL
+database also remains. A fresh deployment with new credentials therefore stops at
+the encryption key check. To replace a controller that you have retired:
+
+1. Before uninstalling it, stop its tasks, delete its fleets and check at the
+   provider that no rented GPU instance is left.
+2. Back up the Secrets that the error names. A kept database cannot be read
+   without its encryption key.
+3. Retire the old database: do not let the new controller attach the old volume or
+   use the old PostgreSQL database.
+4. Delete the Secrets in the context and namespace that the error names, then
+   upload again.
+
+If the old controller or its database is still in use, do not delete anything.
+Restore the matching local credential state instead.
 
 `--dstack-only` is a scope filter: **omitting it includes enabled dstack in the
 normal full upload**, alongside the other generated services. Ordinary `.env`

@@ -11,6 +11,7 @@ import type {DogeConfig} from '../types/doge-config.js'
 import type {ActivationClient} from './cubesigner-activation-client.js'
 
 import {validateLiveAcceptance} from './cubesigner-acceptance.js'
+import {CUBESIGNER_SIGNER_CHART, CUBESIGNER_SIGNER_CHART_VERSION} from './cubesigner-chart.js'
 import {GOVERNANCE_INPUT, requirePolicy, verifyAttestedKeyBinding, verifyGovernanceEvidence, verifyRoleAttestation} from './cubesigner-governance.js'
 import {matchesCubesignerOrganization} from './cubesigner-organization.js'
 import {cubesignerPolicyEnvironment, resolveCubesignerPolicy} from './cubesigner-policy-receipts.js'
@@ -137,7 +138,7 @@ export async function verifyCubesignerActivation(options: {
   if (!options.policyOnly) requirePolicy(options.kubeContext?.trim(), 'An explicit nonempty Kubernetes context is required for runtime activation')
   if (config.cubesigner?.mode === 'transport_only') {
     requirePolicy(!options.policyOnly, 'transport_only requires runtime checks; policy-only cannot authorize activation')
-    const transport = await verifyTransportActivation({...options, chart: options.chart ?? 'oci://ghcr.io/dogeos69/scroll-sdk/helm/cubesigner-signer', chartVersion: options.chartVersion ?? '0.1.9',
+    const transport = await verifyTransportActivation({...options, chart: options.chart ?? CUBESIGNER_SIGNER_CHART, chartVersion: options.chartVersion ?? CUBESIGNER_SIGNER_CHART_VERSION,
       kubeContext: options.kubeContext!, namespace: options.namespace ?? 'default', values: options.values ?? 'values/cubesigner-signer-production.yaml'})
     const result = {...transport, acceptance: 'not-verified', governance: undefined, schema: 'scrollsdk/cubesigner-activation/v1'}
     writeJson(localPath(root, ACTIVATION_REPORT), result)
@@ -158,7 +159,7 @@ export async function verifyCubesignerActivation(options: {
   validateSignerEnvironment(values.env, expected)
   requirePolicy(!values.envFrom?.length, 'Unreviewed envFrom overrides are not allowed')
   const render = options.render ?? ((args: string[], cwd: string) => execFileSync('helm', args, {cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000}))
-  const manifest = render(['template', 'cubesigner-signer', options.chart ?? 'oci://ghcr.io/dogeos69/scroll-sdk/helm/cubesigner-signer', '--version', options.chartVersion ?? '0.1.9', '--namespace', options.namespace ?? 'default', '--values', valuesFile], root)
+  const manifest = render(['template', 'cubesigner-signer', options.chart ?? CUBESIGNER_SIGNER_CHART, '--version', options.chartVersion ?? CUBESIGNER_SIGNER_CHART_VERSION, '--namespace', options.namespace ?? 'default', '--values', valuesFile], root)
   const documents: any[] = yaml.loadAll(manifest)
   const workloads = documents.filter(doc => ['CronJob', 'DaemonSet', 'Deployment', 'Job', 'StatefulSet'].includes(doc?.kind))
   requirePolicy(workloads.length === 1 && ['Deployment', 'StatefulSet'].includes(workloads[0].kind) && (workloads[0].spec.replicas ?? 1) === 1
