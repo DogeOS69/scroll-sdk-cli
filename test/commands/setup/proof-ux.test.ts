@@ -16,11 +16,11 @@ function runCli(...args: string[]) {
 describe('staged preparation command guidance', () => {
   it('restarts in place without background compilation, which can deadlock on exit', function () {
     if (!('execve' in process)) this.skip()
-    const trace = String.raw`data:text/javascript,process.stderr.write(process.pid+" "+process.execArgv[0]+"\n")`
+    const trace = String.raw`data:text/javascript,process.stderr.write(process.pid+" "+process.execArgv.slice(0,2).join(" ")+"\n")`
     const result = spawnSync(process.execPath, ['--import', trace, cli, 'setup', 'a b', '--help'], {encoding: 'utf8', timeout: 30_000})
     const [first, second] = result.stderr.split('\n')
-    expect(first).equal(`${result.pid} --import`)
-    expect(second).equal(`${result.pid} --no-concurrent-recompilation`)
+    expect(first).equal(`${result.pid} --import ${trace}`)
+    expect(second).equal(`${result.pid} --no-concurrent-recompilation --no-concurrent-sparkplug`)
     expect(result.stderr).include('setup:a b not found')
     expect(result.status).equal(2)
   })
