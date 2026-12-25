@@ -465,6 +465,32 @@ else console.log('{}');
     expect(current).to.deep.include({backendRemovals: [], serverConfigChanged: false})
   })
 
+  it('names the live Secrets when they do not match local credentials and applies nothing', async () => {
+    importBoth()
+    generate()
+    const state = readDstackCredentials()!
+    const encode = (value: string) => Buffer.from(value).toString('base64')
+    const foreignKey = Buffer.alloc(32, 7).toString('base64')
+    const server = {data: {'config.yml': encode(renderDstackServerConfig(state))}, metadata: {name: 'dstack-controller-config'}}
+    const auth = {data: {'admin-token': encode(state.adminToken)}, metadata: {name: 'dstack-controller-auth'}}
+    const foreignServer = {...server, data: {'config.yml': encode(renderDstackServerConfig({...state, encryptionKey: foreignKey}))}}
+    const foreignAuth = {...auth, data: {'admin-token': encode('DO-NOT-PRINT-THIS')}}
+    for (const [items, reason] of [[[foreignServer, auth], 'encryption keys differ'], [[server, foreignAuth], 'admin token differs']] as const) {
+      const calls: string[][] = []
+      let message = ''
+      try {
+        await publication(async args => {calls.push(args); return JSON.stringify({items})})
+      } catch (error) {message = (error as Error).message}
+
+      expect(message).to.include(reason)
+        .and.include('delete Secrets [dstack-controller-config, dstack-controller-auth] in namespace default')
+        .and.include('Never delete them for a controller or database you still use')
+        .and.not.include('DO-NOT-PRINT-THIS')
+        .and.not.include(foreignKey)
+      expect(calls.some(args => args.includes('apply'))).to.equal(false)
+    }
+  })
+
   it('rejects conflicting Secret names and mismatched production values', async () => {
     const config = {auth: {existingSecret: 'same'}, database: {type: 'sqlite'}, serverConfig: {existingSecret: 'same'}}
     fs.writeFileSync('.data/doge-config.toml', toml.stringify({dstackController: config}))

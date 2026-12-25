@@ -18,6 +18,11 @@ function privateYaml(content: string): unknown {
   }
 }
 
+/** The CLI applies these Secrets, so `helm uninstall dstack-controller` leaves them behind. Names only. */
+function leftoverSecretsHint(names: string[], namespace: string): string {
+  return ` Helm does not delete these Secrets when the controller is uninstalled. Only if that controller and its database are gone for good, back up and delete Secrets [${names.join(', ')}] in namespace ${namespace}, then retry. Never delete them for a controller or database you still use.`
+}
+
 /** Read the exact managed files, never glob arbitrary Secret manifests. */
 export function loadDstackSecretPublication(config: DstackControllerConfig, valuesFile: string, namespace: string): DstackSecret[] {
   return readDstackSecretPublication(config, valuesFile, namespace).secrets
@@ -289,15 +294,16 @@ export async function publishDstackSecrets(options: {
   const nextServer = privateYaml(nextServerContent) as ServerConfig
   let liveServer: ServerConfig | undefined
   let liveServerContent: string | undefined
+  const leftover = leftoverSecretsHint(live.items!.flatMap(secret => secret.metadata?.name ?? []), options.namespace)
   for (const secret of live.items!) {
     if (refs.monitoring && secret.metadata?.name === refs.monitoring.name) {
       const token = Buffer.from(secret.data?.[refs.monitoring.key] ?? '', 'base64').toString('utf8')
-      if (token !== state.monitoringToken) throw new Error('Existing monitoring token differs from local state; restore matching credentials before publishing')
+      if (token !== state.monitoringToken) throw new Error('Existing monitoring token differs from local state; restore matching credentials before publishing.' + leftover)
     }
 
     if (secret.metadata?.name === refs.auth.name) {
       const token = Buffer.from(secret.data?.[refs.auth.key] ?? '', 'base64').toString('utf8')
-      if (token !== state.adminToken) throw new Error('Existing controller admin token differs from local state; restore the matching credential state before publishing')
+      if (token !== state.adminToken) throw new Error('Existing controller admin token differs from local state; restore the matching credential state before publishing.' + leftover)
     }
 
     if (secret.metadata?.name === refs.server.name) {
@@ -310,7 +316,7 @@ export async function publishDstackSecrets(options: {
       const keys = server?.encryption?.keys as Array<{name?: string; secret?: string; type?: string}> | undefined
       if (!Array.isArray(keys) || keys.length !== 1 || keys[0]?.name !== expectedKeys[0].name
         || keys[0]?.type !== 'aes' || keys[0]?.secret !== state.encryptionKey) {
-        throw new Error('Existing controller encryption keys differ from local state; restore matching state before publishing')
+        throw new Error('Existing controller encryption keys differ from local state; restore matching state before publishing.' + leftover)
       }
     }
   }

@@ -383,7 +383,7 @@ For example, with Helm and `yq` v4, from the deployment directory:
 
 ```bash
 helm template cubesigner-signer oci://ghcr.io/dogeos69/scroll-sdk/helm/cubesigner-signer \
-  --version 0.1.9 --namespace "$NAMESPACE" \
+  --version 0.1.11 --namespace "$NAMESPACE" \
   --values values/cubesigner-signer-production.yaml \
   | yq 'select(.kind == "SecretStore" or .kind == "ExternalSecret")' \
   | kubectl --context "$KUBE_CONTEXT" -n "$NAMESPACE" apply -f -
@@ -422,8 +422,8 @@ Existing operator Makefiles are preserved. Update only their
 existing Helm command (with a real tab):
 
 ```make
-	kubectl --context "$(KUBE_CONTEXT)" -n "$(NAMESPACE)" get secret cubesigner-signer-env cubesigner-signer-session >/dev/null 2>&1 || scrollsdk setup cubesigner-policy prepare-runtime-secrets --dir . --kube-context "$(KUBE_CONTEXT)" --values values/cubesigner-signer-production.yaml --chart oci://ghcr.io/dogeos69/scroll-sdk/helm/cubesigner-signer --chart-version 0.1.9 --namespace "$(NAMESPACE)"
-	scrollsdk setup cubesigner-policy verify-activation --dir . --kube-context "$(KUBE_CONTEXT)" --values values/cubesigner-signer-production.yaml --chart oci://ghcr.io/dogeos69/scroll-sdk/helm/cubesigner-signer --chart-version 0.1.9 --namespace "$(NAMESPACE)"
+	kubectl --context "$(KUBE_CONTEXT)" -n "$(NAMESPACE)" get secret cubesigner-signer-env cubesigner-signer-session >/dev/null 2>&1 || scrollsdk setup cubesigner-policy prepare-runtime-secrets --dir . --kube-context "$(KUBE_CONTEXT)" --values values/cubesigner-signer-production.yaml --chart oci://ghcr.io/dogeos69/scroll-sdk/helm/cubesigner-signer --chart-version 0.1.11 --namespace "$(NAMESPACE)"
+	scrollsdk setup cubesigner-policy verify-activation --dir . --kube-context "$(KUBE_CONTEXT)" --values values/cubesigner-signer-production.yaml --chart oci://ghcr.io/dogeos69/scroll-sdk/helm/cubesigner-signer --chart-version 0.1.11 --namespace "$(NAMESPACE)"
 ```
 
 Pinned older SDK revisions do not inherit this template change. Ship/select the

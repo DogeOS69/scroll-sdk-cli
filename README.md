@@ -1447,7 +1447,7 @@ USAGE
 
 FLAGS
   --chart=<value>          [default: oci://ghcr.io/dogeos69/scroll-sdk/helm/cubesigner-signer]
-  --chart-version=<value>  [default: 0.1.9]
+  --chart-version=<value>  [default: 0.1.11]
   --dir=<value>            [default: deployment]
   --json
   --kube-context=<value>   (required)
@@ -1544,7 +1544,7 @@ USAGE
 
 FLAGS
   --chart=<value>          [default: oci://ghcr.io/dogeos69/scroll-sdk/helm/cubesigner-signer]
-  --chart-version=<value>  [default: 0.1.9]
+  --chart-version=<value>  [default: 0.1.11]
   --dir=<value>            [default: deployment]
   --governance=<value>     Optional governance handoff to verify; .scrollsdk/inputs/cubesigner-policy/governance.json is
                            used when present. Without one, governance is reported not-provided

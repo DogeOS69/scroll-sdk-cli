@@ -224,8 +224,14 @@ scrollsdk setup push-secrets --dstack-only \
 Uploading checks exact Secret references against the production values,
 rejects stale generated credentials, and sends only the selected managed files.
 Old/unrelated files under `secrets/` are not uploaded. It reads existing controller
-config/auth Secrets and refuses to replace differing encryption keys or admin
-tokens. It then performs server-side dry-run and server-side apply, without
+config/auth/monitoring Secrets and refuses to replace differing encryption keys,
+admin tokens or monitoring tokens. The CLI applies these Secrets, so
+`helm uninstall dstack-controller` leaves them behind, and a fresh deployment
+with new credentials then stops at this check. If the old controller and its
+database are gone for good, back up the Secrets that the error names, delete them
+and upload again. Never delete them for a controller or database you still use:
+the encryption key reads the data already stored there. The upload then performs
+server-side dry-run and server-side apply, without
 forcing field ownership conflicts. Kubernetes must allow reading those Secrets
 and applying the selected bundle. API failures are redacted because error bodies
 can contain credential values. The exception is a field ownership conflict: the

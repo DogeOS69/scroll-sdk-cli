@@ -12,6 +12,7 @@ import sinon from 'sinon'
 import {bridgeHash, parseBridgeScript} from '../../src/utils/bridge-rotation.js'
 import {importLiveAcceptance} from '../../src/utils/cubesigner-acceptance.js'
 import {ACTIVATION_REPORT, resolveRuntimeSessionLifetime, runtimeSessionLifetime, validateSignerEnvironment, verifyCubesignerActivation} from '../../src/utils/cubesigner-activation.js'
+import {CUBESIGNER_SIGNER_CHART, CUBESIGNER_SIGNER_CHART_VERSION} from '../../src/utils/cubesigner-chart.js'
 import {GOVERNANCE_CORE_REVISION, GOVERNANCE_INPUT, POLICY_EDIT_SCOPES, verifyRoleAttestation} from '../../src/utils/cubesigner-governance.js'
 import {createGovernanceHandoff} from '../../src/utils/cubesigner-governance-handoff.js'
 import {cubesignerPolicyEnvironment, resolveCubesignerPolicy} from '../../src/utils/cubesigner-policy-receipts.js'
@@ -329,6 +330,11 @@ describe('prepare expected CubeSigner policy and guard activation', () => {
     fs.copyFileSync(path.join(root, 'values/cubesigner-signer-production.yaml'), path.join(root, 'values/custom-signer.yaml'))
     await rejects(() => activate({chart: 'oci://charts.invalid/signer', chartVersion: '9.9.9', readSecret() {}, render: withExternalSecret, values: 'values/custom-signer.yaml'}),
       '--chart oci://charts.invalid/signer --chart-version 9.9.9 --values values/custom-signer.yaml')
+  })
+  it('renders the current signer chart version when none is given', async () => {
+    let rendered: string[] = []
+    await rejects(() => activate({chart: undefined, chartVersion: undefined, render(args: string[]) {rendered = args; throw new Error('stop after render')}}), 'stop after render')
+    expect(rendered.join(' ')).to.include(`${CUBESIGNER_SIGNER_CHART} --version ${CUBESIGNER_SIGNER_CHART_VERSION} `)
   })
   it('does not suggest pre-delivery for a Secret the chart does not reference', async () => {
     await rejects(() => activate({readSecret() {}}), 'does not exist')

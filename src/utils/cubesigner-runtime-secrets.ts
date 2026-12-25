@@ -4,6 +4,7 @@ import {execFileSync} from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
+import {CUBESIGNER_SIGNER_CHART, CUBESIGNER_SIGNER_CHART_VERSION} from './cubesigner-chart.js'
 import {type KubectlRunner, runSecretKubectl} from './dstack-secret-publisher.js'
 import {proofRegularFile} from './proof-software-release.js'
 
@@ -42,7 +43,7 @@ export async function prepareCubesignerRuntimeSecrets(options: {
   const render = options.render ?? ((args, cwd) => execFileSync('helm', args, {cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000}))
   let documents: any[]
   try {
-    documents = yaml.loadAll(render(['template', RELEASE, options.chart ?? 'oci://ghcr.io/dogeos69/scroll-sdk/helm/cubesigner-signer', '--version', options.chartVersion ?? '0.1.9', '--namespace', options.namespace, '--values', values], root))
+    documents = yaml.loadAll(render(['template', RELEASE, options.chart ?? CUBESIGNER_SIGNER_CHART, '--version', options.chartVersion ?? CUBESIGNER_SIGNER_CHART_VERSION, '--namespace', options.namespace, '--values', values], root))
   } catch {
     throw new Error('Unable to render CubeSigner Secret references; check the selected chart and values (contents omitted)')
   }

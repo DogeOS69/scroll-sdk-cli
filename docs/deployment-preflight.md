@@ -253,7 +253,7 @@ scrollsdk setup cubesigner-policy verify-activation --dir . \
   --kube-context YOUR_EXPLICIT_CONTEXT --namespace default \
   --values values/cubesigner-signer-production.yaml \
   --chart oci://ghcr.io/dogeos69/scroll-sdk/helm/cubesigner-signer \
-  --chart-version 0.1.9 --json
+  --chart-version 0.1.11 --json
 ```
 
 Use the same chart/version, namespace and values as your installation. Provider
